@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<!-- Dark bars on light browser themes, white bars on dark ones (favicon-light.svg / favicon-dark.svg). -->
+<style>rect { fill: #111114; } @media (prefers-color-scheme: dark) { rect { fill: #ffffff; } }</style>
+<rect x="195" y="150" width="277" height="76" rx="38"/>
+<rect x="40" y="266" width="312" height="76" rx="38"/>
+</svg>

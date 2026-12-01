@@ -5,7 +5,9 @@
      parseVoiceCommand   pure: transcript -> { action, ...args } | null (instant, offline grammar)
      installVoice        browser: Web Speech API -> grammar -> (else) AI provider -> run on the editor
 
-   OFFLINE FIRST (default, `offline: true`): speech is recognised on-device where the browser can
+   AUTO (default, `offline: 'auto'`): offline below unless the editor has an AI provider WITH a key
+   (checked per utterance, so adding/removing a key takes effect at once) — then it's `offline: false`.
+   OFFLINE (`offline: true`, or auto with no key): speech is recognised on-device where the browser can
    (Chrome's processLocally), the phrase grammar does the rest, nothing goes to an AI model, and
    AI-only commands say so instead of running. A miss gets a "did you mean …?" hint.
    `offline: false` opts back in: a phrase the grammar doesn't know goes to the registered AI
@@ -84,11 +86,17 @@ export function runVoiceCommand(editor, cmd, actions = {}, { offline = false } =
 
 /* Browser wiring. onStatus({ state: 'listening'|'idle'|'heard'|'done'|'error', text, message }) lets
    a shell show a caption; it never needs to know about SpeechRecognition itself. */
-export function installVoice(editor, { actions = {}, onStatus = () => {}, lang = 'en-US', offline = true, win = typeof window !== 'undefined' ? window : null } = {}) {
+export function installVoice(editor, { actions = {}, onStatus = () => {}, lang = 'en-US', offline = 'auto', win = typeof window !== 'undefined' ? window : null } = {}) {
   const SR = win && (win.SpeechRecognition || win.webkitSpeechRecognition);
   if (!SR) return { supported: false, listening: false, start() {}, stop() {}, toggle() {}, destroy() {} };
 
   let rec = null, wantOn = false, lastCmds = null;
+  /* 'auto': AI on only while a keyed provider that can interpretCommand is registered. */
+  const aiReady = () => {
+    const ai = editor.ai, p = ai && ai.provider && ai.provider();
+    return !!(ai && ai.can && ai.can('interpretCommand') && !(p && typeof p.hasKey === 'function' && !p.hasKey()));
+  };
+  const isOffline = () => (offline === 'auto' ? !aiReady() : !!offline);
   const api = { supported: true, listening: false };
   const shellActions = { ...actions, stopListening: () => api.stop() };
 
@@ -97,7 +105,7 @@ export function installVoice(editor, { actions = {}, onStatus = () => {}, lang =
   const execAll = async (text, cmds) => {
     const done = [];
     for (const cmd of cmds) {
-      let r = runVoiceCommand(editor, cmd, shellActions, { offline });
+      let r = runVoiceCommand(editor, cmd, shellActions, { offline: isOffline() });
       if (r && typeof r.then === 'function') { onStatus({ state: 'thinking', text }); r = await r; }
       done.push(r);
     }
@@ -106,8 +114,8 @@ export function installVoice(editor, { actions = {}, onStatus = () => {}, lang =
   /* Grammar missed: ask the LLM (if a provider with a key is registered), handing it the whole
      catalog as its menu. Returns false when no provider is available. */
   const askLLM = async (text) => {
-    const ai = editor.ai, p = ai && ai.provider && ai.provider();
-    if (!ai || !ai.can('interpretCommand') || (p && typeof p.hasKey === 'function' && !p.hasKey())) return false;
+    if (!aiReady()) return false;
+    const ai = editor.ai;
     onStatus({ state: 'thinking', text });
     const act = (editor.layers ? editor.layers() : []).find(l => l.active);
     const r = await ai.run('interpretCommand', text, {
@@ -130,9 +138,10 @@ export function installVoice(editor, { actions = {}, onStatus = () => {}, lang =
       }
       const cmds = parseVoiceCommands(text);
       if (cmds) { await execAll(text, cmds); if (!cmds.some(c => c.action === 'help' || c.action === 'stopListening')) lastCmds = cmds; return; }
-      if (!offline && (await askLLM(text))) return;
+      const off = isOffline();
+      if (!off && (await askLLM(text))) return;
       const near = suggestCommand(text);
-      onStatus({ state: 'error', text, message: `Didn't understand "${text}"` + (near ? ` — did you mean "${near.phrase}"?` : '') + (offline ? '' : ' — add a Gemini key to understand free-form requests') });
+      onStatus({ state: 'error', text, message: `Didn't understand "${text}"` + (near ? ` — did you mean "${near.phrase}"?` : '') + (offline === 'auto' && off ? ' — add a Gemini key to understand free-form requests' : '') });
     }).catch((e) => onStatus({ state: 'error', text, message: (e && e.message) || String(e) }));
   };
 
@@ -159,7 +168,7 @@ export function installVoice(editor, { actions = {}, onStatus = () => {}, lang =
      language pack once if needed. Returns true only when it's really local. Browsers without the
      API (or without the pack) use their normal recogniser — which may use the network — and we say so. */
   const prepLocal = async () => {
-    if (!offline || typeof SR.available !== 'function') return false;
+    if (offline === false || typeof SR.available !== 'function') return false;
     try {
       const o = { langs: [lang], processLocally: true };
       let st = await SR.available(o);
@@ -177,13 +186,13 @@ export function installVoice(editor, { actions = {}, onStatus = () => {}, lang =
     if (local) rec.processLocally = true;
     try {
       rec.start(); api.listening = true; api.local = !!local;
-      onStatus({ state: 'listening', local: !!local, message: local ? 'Listening… (on-device)' : offline ? 'Listening… (this browser can\'t recognise speech on-device — it may use the network)' : 'Listening…' });
+      onStatus({ state: 'listening', local: !!local, message: local ? 'Listening… (on-device)' : isOffline() ? 'Listening… (this browser can\'t recognise speech on-device — it may use the network)' : 'Listening…' });
     } catch (e) { wantOn = false; onStatus({ state: 'error', message: e.message }); }
   };
   api.start = () => {
     if (wantOn) return;
     wantOn = true;
-    if (offline && typeof SR.available === 'function') prepLocal().then(begin); else begin(false);
+    if (offline !== false && typeof SR.available === 'function') prepLocal().then(begin); else begin(false);
   };
   api.stop = () => { wantOn = false; api.listening = false; if (rec) { try { rec.stop(); } catch (e) { } } onStatus({ state: 'idle' }); };
   api.toggle = () => (wantOn ? api.stop() : api.start());

@@ -1,0 +1,12 @@
+# Only what the Dockerfile copies matters; keep the build context small.
+.git
+node_modules
+**/node_modules
+**/.venv
+**/__pycache__
+**/.DS_Store
+packages/react/dist
+test
+plugins
+_*.mjs
+_*.html

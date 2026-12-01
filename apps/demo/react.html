@@ -1,0 +1,8 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canvasmith (React)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.0/fabric.min.js"></script>
+<script src="/packages/react/dist/standalone.js"></script></head>
+<body style="margin:0;background:#1e1e1e"><div id="editor" style="height:100vh"></div>
+<!-- The React shell with the Editor | CapStudio switch on (capstudio: true = http://localhost:8000/; ?capstudio=<url> overrides). -->
+<script>window.__mounted = Canvasmith.mount('#editor', { width: 1080, height: 1080, capstudio: new URLSearchParams(location.search).get('capstudio') || true });</script>
+</body></html>

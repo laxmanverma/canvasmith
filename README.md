@@ -86,6 +86,19 @@ npm run build       # packages/react/dist/{index.js, standalone.js}
 npm run demo        # serve the repo → open /apps/demo/index.html
 ```
 
+## Deploy
+
+One service serves the whole site from one address (Docker on Render, set up from `render.yaml`):
+
+| Path | What |
+|---|---|
+| `/` | Canvasmith editor (`apps/demo`, straight off `packages/core/src` — no build) |
+| `/index.html` | Caption studio (CapStudio, `apps/capstudio`) |
+| `/edit` | Video editor (CapStudio) |
+| `/api/...` | CapStudio's API |
+
+`deploy/site_app.py` is CapStudio's FastAPI app with the editor's files added in front; the root `Dockerfile` builds it. Set up once in Render with **New → Blueprint** on this repo. Captions run on Groq (the free plan has no room for the on-server speech model): either enter `GROQ_API_KEY` there for everyone, or leave it empty and each visitor adds their own free key with CapStudio's **Groq key** button (separate from the editor's Gemini key) (kept in their browser, sent with each request, never stored on the server). After that, every push to `main` redeploys. The editor's app menu finds CapStudio on the same address by itself.
+
 ## License
 
 MIT — see [LICENSE](LICENSE). Fabric.js is MIT, © its contributors.

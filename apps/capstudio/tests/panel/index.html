@@ -1,0 +1,66 @@
+<!doctype html>
+<!-- Test stand-in for the Premiere Pro panel: the real bridge (panel/bridge.js) and
+     host script (panel/host/host.jsx), with Premiere's DOM and the file system
+     replaced (fake-premiere.js). Served by tests/stub_server.py at /__panel/. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>html, body { margin: 0; height: 100%; } iframe { display: block; width: 100%; height: 100%; border: 0; } .done { display: none; }</style>
+</head>
+<body>
+  <div id="loading"><p id="msg"></p></div>
+  <script src="fake-premiere.js"></script>
+  <script>
+    (async () => {
+      document.documentElement.setAttribute('data-site', location.origin);
+      // ?scene=timeline: an edit of two videos, a voice-over, a muted music track and a
+      // nested sequence; otherwise one clip (vert.webm used from 0:03) at 0:02–0:08
+      const timeline = new URLSearchParams(location.search).get('scene') === 'timeline';
+      const fake = makeFakePremiere(timeline ? {
+        width: 1080, height: 1920, fps: 25, projectPath: '/work/Reel.prproj', name: 'Launch reel',
+        tracks: [
+          [{ name: 'vert.webm', path: '/media/vert.webm', start: 0, end: 4, inPoint: 3 }, { name: 'land.webm', path: '/media/land.webm', start: 4, end: 10, inPoint: 0 }],
+          [{ name: 'Nested intro', start: 2, end: 5 }],
+          [],
+        ],
+        audio: [
+          [{ name: 'vert.webm', path: '/media/vert.webm', start: 0, end: 4, inPoint: 3 }, { name: 'land.webm', path: '/media/land.webm', start: 4, end: 10, inPoint: 0 }],
+          [{ name: 'voice-over', path: '/media/land.webm', start: 1, end: 3, inPoint: 5 }],
+          [{ name: 'music', path: '/media/vert.webm', start: 0, end: 10, inPoint: 0 }],
+        ],
+        mutedAudio: [2],
+      } : {
+        width: 1080, height: 1920, fps: 25, projectPath: '/work/Reel.prproj',
+        tracks: [
+          [{ name: 'vert.webm', path: '/media/vert.webm', start: 2, end: 8, inPoint: 3, selected: true }],
+          [{ name: 'logo.png', path: '/media/logo.png', start: 0, end: 4 }],
+          [],
+        ],
+      });
+      Object.assign(window, { __fake: fake, app: fake.app, ProjectItemType: fake.ProjectItemType, Sequence: fake.Sequence, __written: {} });
+      // ?nohost=1: Premiere didn't load host/host.jsx; the bridge loads it itself ($.evalFile)
+      const nohost = new URLSearchParams(location.search).get('nohost') === '1';
+      if (nohost) window.$ = { evalFile: (p) => { (window.__evalFiles ||= []).push(p); const x = new XMLHttpRequest(); x.open('GET', p.replace(/^.*\/host\//, '/__panel-src/host/'), false); x.send(); (0, eval)(x.responseText); } };
+      else (0, eval)(await (await fetch('/__panel-src/host/host.jsx')).text());
+      window.__capstudioHost = {
+        appName: () => 'PPRO',
+        evalScript: (code) => Promise.resolve((0, eval)(code)),
+        size: () => 1000,
+        read: (p) => fetch('/__media/' + p.split('/').pop()).then((r) => r.arrayBuffer()),
+        write: (p, bytes) => { window.__written[p] = bytes; return Promise.resolve(); },
+        mkdir: () => {}, exists: (p) => p in window.__written,
+        join: (...a) => a.join('/'), dirname: (p) => p.replace(/\/[^/]*$/, ''), basename: (p) => p.split('/').pop(),
+        documents: () => '/Users/me/Documents',
+        extensionPath: () => 'C:\\Users\\me\\AppData\\Roaming\\Adobe\\CEP\\extensions\\com.fastrr.capstudio',
+      };
+      // ?old=1: a panel installed before it reported its version (doesn't answer "hello")
+      if (new URLSearchParams(location.search).get('old') === '1') {
+        window.addEventListener('message', (e) => { if (e.data?.type === 'capstudio:hello') e.stopImmediatePropagation(); });
+      }
+      const s = document.createElement('script');
+      s.src = '/__panel-src/bridge.js';
+      document.body.append(s);
+    })();
+  </script>
+</body>
+</html>

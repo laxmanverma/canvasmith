@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-mode="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -269,6 +269,11 @@
   .align-grid { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; margin:10px 0 }
   .align-grid button { display:flex; align-items:center; justify-content:center; height:30px; border-radius:8px; border:1px solid var(--line); font-size:11px; color:var(--dim) }
   .align-grid button:hover { border-color:var(--dim-2); color:var(--ink); background:var(--panel-2) }
+  /* Distribute: under the align grid, styled like its buttons (the selectors below are shared) */
+  .dist-row { display:grid; grid-template-columns:1fr 1fr; gap:4px; margin:-4px 0 10px }
+  .dist-row button { display:flex; align-items:center; justify-content:center; gap:6px; height:28px; border:none; border-radius:6px; background:var(--ctl); color:var(--dim); font-size:11.5px; cursor:pointer }
+  .dist-row button:hover:not(:disabled) { background:var(--ctl-hover); color:var(--ink) }
+  .dist-row button:disabled { opacity:.4; cursor:default }
   .pill-toggle { width:auto; display:inline-flex; padding:6px 13px; border-radius:999px; font-size:12px; font-weight:600; border:1px solid var(--line); color:var(--dim); margin-top:10px; transition:background .12s,border-color .12s }
   .pill-toggle:hover { border-color:var(--dim-2) }
   .pill-toggle[data-on=true] { background:var(--ink); color:var(--bg); border-color:var(--ink) }
@@ -623,8 +628,8 @@
      icon buttons, a segmented Solid/Gradient switch, square colour tiles, and a Type/Status footer. */
   #layer-panel .field input, #layer-panel select { border-radius:6px; height:34px; box-sizing:border-box; padding:0 10px }
   #layer-panel select { padding-right:34px }
-  #layer-panel .icon-btn, #layer-panel .align-grid button { height:32px; border-radius:6px; background:var(--panel-2); border-color:var(--line-soft); color:var(--ink) }
-  #layer-panel .icon-btn:hover, #layer-panel .align-grid button:hover { border-color:var(--dim-2); background:var(--panel-2) }
+  #layer-panel .icon-btn, #layer-panel .align-grid button, #layer-panel .dist-row button:not(:disabled) { height:32px; border-radius:6px; background:var(--panel-2); border-color:var(--line-soft); color:var(--ink) }
+  #layer-panel .icon-btn:hover, #layer-panel .align-grid button:hover, #layer-panel .dist-row button:not(:disabled):hover { border-color:var(--dim-2); background:var(--panel-2) }
   #layer-panel .act { border-radius:6px }
   #layer-panel .swatch-row { gap:10px }
   #layer-panel .swatch-row input[type=color] { width:36px; height:34px; flex:none }
@@ -1004,10 +1009,47 @@
   .prop-jump button:hover { color:var(--ink); border-color:var(--line) } .prop-jump button:focus-visible { outline:none; box-shadow:var(--ring); color:var(--ink) }
   #props-body .grp[id], #props-body #adjust-section-label { scroll-margin-top:50px }
 </style>
+<style>
+  /* App menu on the Canvasmith logo: Editor (this page), Video editor and Caption studio (CapStudio's
+     /edit and / pages, apps/capstudio). CapStudio is its own Python app; each of its pages is shown
+     full-window below the header in its own frame, loaded the first time it's opened. */
+  .app-menu { position:relative; flex-shrink:0 }
+  #app-menu-btn { all:unset; cursor:pointer; display:flex; align-items:center; gap:6px; padding:3px 6px 3px 3px; margin-left:-3px; border-radius:8px }
+  #app-menu-btn:hover, #app-menu-btn[aria-expanded=true] { background:var(--panel-2) }
+  #app-menu-btn:focus-visible { box-shadow:var(--ring) }
+  #app-menu-cur { font-size:12px; font-weight:600; color:var(--dim) }
+  #app-menu-cur:empty { display:none }
+  #app-menu-caret { display:flex; color:var(--dim) }
+  .app-menu-pop { position:absolute; top:calc(100% + 6px); left:-3px; min-width:248px; z-index:60; padding:5px; border-radius:10px; background:var(--panel); border:1px solid var(--line); box-shadow:0 12px 32px rgba(0,0,0,.32) }
+  .app-menu-pop[hidden] { display:none }
+  .app-menu-pop button { all:unset; box-sizing:border-box; width:100%; cursor:pointer; display:grid; grid-template-columns:30px 1fr 16px; align-items:center; gap:10px; padding:7px 8px; border-radius:7px }
+  .app-menu-pop button:hover, .app-menu-pop button:focus-visible { background:var(--panel-2) }
+  .app-menu-pop .ico { width:30px; height:30px; border-radius:7px; display:grid; place-items:center; color:#fff }
+  .app-menu-pop .nm { font-size:13px; font-weight:600; color:var(--ink) }
+  .app-menu-pop .ds { font-size:11.5px; color:var(--dim); margin-top:1px }
+  .app-menu-pop .ok { color:var(--accent); visibility:hidden }
+  .app-menu-pop button[aria-checked=true] .ok { visibility:visible }
+  #capstudio-view { position:fixed; inset:48px 0 0 0; z-index:19; background:#050505 }
+  #capstudio-view[hidden] { display:none }
+  #capstudio-view iframe { display:block; width:100%; height:100%; border:0 }
+  #capstudio-view iframe[hidden] { display:none }
+  #capstudio-down { position:absolute; inset:0; display:grid; place-items:center; color:#d4d4d8; text-align:center; padding:24px }
+  #capstudio-down[hidden] { display:none }
+  #capstudio-down code { background:#18181b; padding:2px 6px; border-radius:5px; color:#fafafa }
+  #capstudio-down button { margin-top:14px; padding:6px 14px; border-radius:8px; border:1px solid #3f3f46; background:#18181b; color:#fafafa; cursor:pointer; font:inherit }
+  body:not([data-app=editor]) header > :not(.app-menu):not(#theme-toggle) { visibility:hidden }   /* the theme toggle themes CapStudio too */
+</style>
 </head>
 <body>
 <header>
-  <b>Canvasmith</b>
+  <div class="app-menu">
+    <button id="app-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="app-menu-pop" title="Switch app"><b>Canvasmith</b><span id="app-menu-cur"></span><span id="app-menu-caret"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+    <div class="app-menu-pop" id="app-menu-pop" role="menu" aria-label="Apps" hidden>
+    <button role="menuitemradio" aria-checked="false" data-app="editor"><span class="ico" style="background:linear-gradient(135deg,#5b8def,#8b5cf6)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-8 8"/></svg></span><span><div class="nm">Editor</div><div class="ds">Design &amp; photo editing</div></span><svg class="ok" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg></button>
+    <button role="menuitemradio" aria-checked="false" data-app="video"><span class="ico" style="background:linear-gradient(135deg,#f97316,#ec4899)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg></span><span><div class="nm">Video editor</div><div class="ds">Timeline, clips &amp; effects</div></span><svg class="ok" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg></button>
+    <button role="menuitemradio" aria-checked="false" data-app="captions"><span class="ico" style="background:linear-gradient(135deg,#10b981,#0ea5e9)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6M17 10.2a2.2 2.2 0 1 0 0 3.6"/></svg></span><span><div class="nm">Caption studio</div><div class="ds">Auto captions for your videos</div></span><svg class="ok" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"/></svg></button>
+    </div>
+  </div>
   <span class="hdiv"></span>
   <button class="act" id="newdoc" title="Start a new document (clears the current one)"><span id="newdoc-icon"></span><span class="lbl">New</span></button>
   <button class="act" id="openfile" title="Open image as a new document"><span id="openfile-icon"></span><span class="lbl">Open image…</span></button>
@@ -1326,6 +1368,10 @@
     <div class="align-grid">
       <button data-edge="left" title="Align left"></button><button data-edge="center" title="Align center"></button><button data-edge="right" title="Align right"></button>
       <button data-edge="top" title="Align top"></button><button data-edge="middle" title="Align middle"></button><button data-edge="bottom" title="Align bottom"></button>
+    </div>
+    <div class="dist-row">
+      <button data-axis="horizontal" title="Distribute horizontally — equal gaps left to right (select 3 or more layers)"></button>
+      <button data-axis="vertical" title="Distribute vertically — equal gaps top to bottom (select 3 or more layers)"></button>
     </div>
 
     <!-- Position/size and layer blend come right after alignment (Figma's order): on a photo they used to sit
@@ -1811,6 +1857,8 @@ const ICON_PATHS = {
   'align-top': 'M2 3h20|fillrect:6,6,4,7,1|fillrect:14,6,4,12,1',
   'align-v-center': 'M2 12h20|fillrect:6,8.5,4,7,1|fillrect:14,6,4,12,1',
   'align-bottom': 'M2 21h20|fillrect:6,11,4,7,1|fillrect:14,6,4,12,1',
+  'dist-h': 'M3 3v18M21 3v18|fillrect:9.5,6,5,12,1',      // distribute horizontally: a block evenly between two edges
+  'dist-v': 'M3 3h18M3 21h18|fillrect:6,9.5,12,5,1',
   minus: 'M5 12h14',
   plus: 'M12 5v14M5 12h14',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v3',
@@ -1843,7 +1891,7 @@ ICON_PATHS.eyeOpen = EYE_OPEN; ICON_PATHS.eyeOff = EYE_OFF;
 /* ── theme toggle: swaps the light/dark palette via a data-mode attribute ── */
 const themeBtn = document.getElementById('theme-toggle');
 const applyMode = m => { document.documentElement.dataset.mode = m; themeBtn.innerHTML = iconSVG(m === 'dark' ? 'sun' : 'moon'); ed.setVoidColor(stageVoidColor()); ed.setAccent(getComputedStyle(document.documentElement).getPropertyValue('--accent-fill').trim() || undefined); };
-applyMode(document.documentElement.dataset.mode || 'dark');
+applyMode(document.documentElement.dataset.mode || 'light');   // light by default (set on <html>, so no dark flash)
 themeBtn.onclick = () => applyMode(document.documentElement.dataset.mode === 'dark' ? 'light' : 'dark');
 
 /* ── overlay chrome: dashed selection outline + crop scrim, drawn on fabric's top context ──
@@ -2237,7 +2285,10 @@ function renderRail() {
     btn.setAttribute('aria-label', shownLabel);
     btn.setAttribute('aria-pressed', String(on));
     if (tools.length > 1) btn.setAttribute('aria-expanded', String(flyoutGroup === gi));
-    btn.addEventListener('mouseenter', () => showTip(btn, tipText));
+    /* No tip while this group's flyout is open: the tip sits at the button's mid-line, i.e. right
+       on top of the flyout's first row — it hid "Move / select" so only "Hand · pan" showed.
+       (renderRail swaps the button under a still cursor, so mouseenter re-fires right after the click.) */
+    btn.addEventListener('mouseenter', () => { if (flyoutGroup !== gi) showTip(btn, tipText); });
     btn.addEventListener('mouseleave', hideTip);
     btn.addEventListener('click', () => {
       hideTip();
@@ -2955,13 +3006,24 @@ snapBtn.onclick = () => {
 };
 const ALIGN_ICONS = { left: 'align-left', center: 'align-h-center', right: 'align-right', top: 'align-top', middle: 'align-v-center', bottom: 'align-bottom' };
 document.querySelectorAll('.align-grid button').forEach(btn => { btn.innerHTML = iconSVG(ALIGN_ICONS[btn.dataset.edge], 16); });
+const distBtns = document.querySelectorAll('.dist-row button');
+distBtns.forEach(btn => {
+  const h = btn.dataset.axis === 'horizontal';
+  btn.innerHTML = iconSVG(h ? 'dist-h' : 'dist-v', 15) + `<span>Distribute ${h ? '\u2194' : '\u2195'}</span>`;
+  btn.setAttribute('aria-label', `Distribute ${btn.dataset.axis}ly`);
+  btn.onclick = () => ed.distributeSelection(btn.dataset.axis);
+});
+// Distribute needs three or more layers selected (with two there's no gap to even out).
+const refreshDistribute = () => { const o = ed.fc.getActiveObject(); const ok = !!o && o.type === 'activeSelection' && o.size() >= 3; distBtns.forEach(b => { b.disabled = !ok; }); };
+['selection:created', 'selection:updated', 'selection:cleared'].forEach(ev => ed.fc.on(ev, refreshDistribute));
+refreshDistribute();
 document.querySelector('.align-grid').addEventListener('click', e => {
   const edge = e.target.closest('button')?.dataset.edge;
   if (edge && ed.fc.getActiveObject()) ed.alignActiveSelection(edge);
 });
 const dupBtn = document.getElementById('duplicate');
 dupBtn.innerHTML = iconSVG('duplicate', 16);
-dupBtn.onclick = () => { const active = ed.layers().find(l => l.active); if (active) ed.duplicateLayer(active.id); };
+dupBtn.onclick = () => ed.duplicateSelection();   // one layer or a whole multi-selection
 
 
 /* ── selection modify: expand/contract/similar (cv-backed — report status in the note line) ──
@@ -3443,7 +3505,11 @@ function renderFontPop() {
   fontClear.hidden = !txFontGoogle.value;
   document.getElementById('tx-font-chips').innerHTML = FONT_VIEWS.map(([v, l]) => `<button type="button" role="tab" data-v="${v}" data-on="${v === fontView}" aria-selected="${v === fontView}">${l}</button>`).join('');
   if (fontView === 'installed') {
-    list.innerHTML = FONT_GROUPS.map(g => `<div class="font-grp-label">${g.label}</div>` +
+    // The selected text's font leads the list ("Current"), moved out of its own group.
+    const cur = FONT_GROUPS.flatMap(g => g.fonts).find(([, v]) => v === txFont.value);
+    const groups = (cur ? [{ label: 'Current', fonts: [cur] }] : [])
+      .concat(FONT_GROUPS.map(g => ({ label: g.label, fonts: g.fonts.filter(f => f !== cur) })).filter(g => g.fonts.length));
+    list.innerHTML = groups.map(g => `<div class="font-grp-label">${g.label}</div>` +
       g.fonts.map(([label, value]) => `<div class="font-item" tabindex="0" data-on="${value === txFont.value}" data-value="${value.replace(/"/g, '&quot;')}">
         <span class="nm" style="font-family:${value}">${label}</span><span class="ag" style="font-family:${value}">Ag</span>
       </div>`).join('')).join('');
@@ -3456,7 +3522,8 @@ function renderFontPop() {
     : `<div class="font-empty">No match for “${q.replace(/[<>&"]/g, '')}”.<br>Press Enter to try that exact name on Google Fonts.</div>`;
   loadFontPreviews(hits.map(f => f.name));
 }
-txFontBtn.onclick = () => { if (txFont.disabled) return; renderFontPop(); txFontPop.hidden = !txFontPop.hidden; if (!txFontPop.hidden) { txFontPop.scrollIntoView({ block: 'nearest' }); if (fontView !== 'installed') txFontGoogle.focus(); } };
+txFontBtn.onclick = () => { if (txFont.disabled) return; renderFontPop(); txFontPop.hidden = !txFontPop.hidden; if (!txFontPop.hidden) { document.getElementById('tx-font-list').scrollTop = 0;   // open on "Current"
+ txFontPop.scrollIntoView({ block: 'nearest' }); if (fontView !== 'installed') txFontGoogle.focus(); } };
 /* Add a font: a Google Fonts family by name, or a font file from disk. Either lands in the "My fonts"
    group (core registry), gets applied to the selected text, and text already on the canvas is
    re-measured so nothing keeps the fallback face's box. */
@@ -4205,12 +4272,13 @@ const lpGroup = document.getElementById('lp-group'), lpDelete = document.getElem
 lpGroup.innerHTML = iconSVG('folderplus', 16);
 lpGroup.onclick = () => showSelResult(ed.groupSelection());
 lpDelete.innerHTML = iconSVG('trash', 16);
-lpDelete.onclick = () => { const a = ed.layers().find(l => l.active); if (a) ed.removeLayer(a.id); };
-// Same enabled rules as the React shell: Group needs a multi-selection, Duplicate/Delete an active layer.
+lpDelete.onclick = () => ed.deleteSelection();
+// Same enabled rules as the React shell: Group needs a multi-selection, Duplicate/Delete any selection
+// (one layer or several — they act on all of it, like ⌘D / Delete).
 const refreshLayerToolbar = () => {
   const o = ed.fc.getActiveObject();
   lpGroup.disabled = !(o && o.type === 'activeSelection');
-  const hasActive = !!ed.layers().find(l => l.active);
+  const hasActive = !!o;
   document.getElementById('duplicate').disabled = !hasActive;
   lpDelete.disabled = !hasActive;
 };
@@ -5728,6 +5796,83 @@ new MutationObserver(muts => {
     m.addedNodes.forEach(n => { if (n.nodeType === 1) { const r = n.matches?.('button') && n.parentNode ? n.parentNode : n; labelIconButtons(r); labelFormFields(r); } });
   }
 }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['title'] });
+</script>
+<div id="capstudio-view" hidden>
+  <div id="capstudio-down" hidden><div>
+    <p style="font-size:15px;margin:0 0 6px;color:#fafafa">CapStudio isn't running</p>
+    <p style="margin:0">Start it with <code>npm run dev</code> (serves <code id="capstudio-url"></code>), then retry.</p>
+    <button id="capstudio-retry">Retry</button>
+  </div></div>
+</div>
+<script>
+/* App menu on the logo: Editor (this page), Video editor (CapStudio /edit), Caption studio (CapStudio
+   /index.html). CapStudio's address: ?capstudio=<url>; else this site itself when it answers /api/health
+   (the single deployment, deploy/site_app.py); else http://localhost:8000/ (npm run dev). Each CapStudio
+   page gets its own frame, created the first time it's opened and kept, so switching keeps work in both.
+   The chosen app is kept in the URL hash (#video / #captions; old #capstudio = captions). */
+(() => {
+  const param = new URLSearchParams(location.search).get('capstudio');
+  let baseP = null;
+  const findBase = () => baseP || (baseP = param ? Promise.resolve(param)
+    : fetch('/api/health', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
+      .then(j => (j && 'engine' in j ? location.origin + '/' : 'http://localhost:8000/'))
+      .catch(() => 'http://localhost:8000/'));
+  // ?embed=1: CapStudio hides its own logo and Captions | Editor switch — this menu does that job.
+  // &theme=: CapStudio follows this editor's light/dark mode — on load here, then live on each toggle (below).
+  const mode = () => document.documentElement.dataset.mode === 'light' ? 'light' : 'dark';
+  const page = (path, base) => { const u = new URL(path, base); u.searchParams.set('embed', '1'); u.searchParams.set('theme', mode()); return u.href; };
+  const PAGES = { video: { path: 'edit', title: 'Video editor' }, captions: { path: 'index.html', title: 'Caption studio' } };
+  const view = document.getElementById('capstudio-view'), down = document.getElementById('capstudio-down');
+  const btn = document.getElementById('app-menu-btn'), pop = document.getElementById('app-menu-pop'), cur = document.getElementById('app-menu-cur');
+  const items = [...pop.querySelectorAll('[data-app]')];
+  const frames = {};
+  let app = 'editor';
+  const load = async () => {
+    const pg = PAGES[app]; if (!pg) return;
+    const which = app, base = await findBase();
+    document.getElementById('capstudio-url').textContent = base;
+    down.hidden = true;
+    try { await fetch(base, { mode: 'no-cors', cache: 'no-store' }); }
+    catch (e) { if (app === which) down.hidden = false; return; }
+    if (!frames[which]) {
+      const f = frames[which] = document.createElement('iframe');
+      f.title = pg.title;
+      f.allow = 'clipboard-read; clipboard-write; fullscreen; autoplay';
+      f.src = page(pg.path, base);
+      view.prepend(f);
+    }
+    for (const [k, f] of Object.entries(frames)) f.hidden = k !== app;
+  };
+  const show = (next) => {
+    app = PAGES[next] ? next : 'editor';
+    document.body.dataset.app = app;
+    items.forEach(i => i.setAttribute('aria-checked', String(i.dataset.app === app)));
+    cur.textContent = PAGES[app] ? '· ' + PAGES[app].title : '';
+    view.hidden = !PAGES[app];
+    if (PAGES[app]) load();
+    history.replaceState(null, '', PAGES[app] ? '#' + app : location.pathname + location.search);
+  };
+  const close = (focus) => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (focus) btn.focus(); };
+  const open = () => { pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); (items.find(i => i.dataset.app === app) || items[0]).focus(); };
+  btn.addEventListener('click', () => (pop.hidden ? open() : close()));
+  btn.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); open(); } });
+  items.forEach(i => i.addEventListener('click', () => { show(i.dataset.app); close(true); }));
+  pop.addEventListener('keydown', (e) => {
+    const k = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(k + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+    else if (e.key === 'Escape' || e.key === 'Tab') close(e.key === 'Escape');
+    e.stopPropagation();   // menu keys must not reach the editor's tool shortcuts
+  });
+  document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !e.target.closest('.app-menu')) close(); });
+  window.addEventListener('blur', () => close());   // a click inside a CapStudio frame
+  document.getElementById('capstudio-retry').addEventListener('click', load);
+  new MutationObserver(() => findBase().then(base => {
+    const origin = new URL(base, location.href).origin;
+    Object.values(frames).forEach(f => { try { f.contentWindow.postMessage({ type: 'canvasmith:theme', mode: mode() }, origin); } catch (e) { } });
+  })).observe(document.documentElement, { attributes: true, attributeFilter: ['data-mode'] });
+  const h = location.hash.slice(1);
+  show(h === 'capstudio' ? 'captions' : h);
+})();
 </script>
 </body>
 </html>
