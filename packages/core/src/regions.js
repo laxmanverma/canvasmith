@@ -439,7 +439,7 @@ export function analyzeBox(img) {
     }
     if (second && second[3] >= best[3] * 0.25) outline = hex(mean(second));
   }
-  return { bg, bgHex: hex(bg), uniform, fg, outline };
+  return { bg, bgHex: hex(bg), uniform, spread: dn ? dev / dn : 0, fg, outline };
 }
 
 /* Remove `bg` from `img` in place: pixels near the background colour go transparent, anti-aliased

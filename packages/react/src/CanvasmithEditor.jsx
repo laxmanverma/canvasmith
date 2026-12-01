@@ -3,7 +3,7 @@
    build yourself against the core. Theme via the `theme` prop (CSS custom properties) layers on
    top of the built-in light/dark palettes, which the toolbar toggle switches between. */
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import {
   Editor, makeText, makeShape, layerTypeLabel, REGION_FILL_ALPHA, outlineRegion, ALL_TOOLS, PAINT_TOOLS, SEL_TOOLS, SHAPE_TOOLS, GeminiProvider, installBridge, installDropImport, imageLayerName, rankCommands, layerLabel, installKeybindings, installVoice, installColorPicker, trapDialog, mountBlendPicker, TOOL_KEYS,
   selectionPolys, selectionToPath2D, FONT_GROUPS, FONT_STYLESHEET_URL, addGoogleFont, addCustomFont, restoreUserFonts, searchGoogleFonts, loadFontPreviews, searchIcons, iconUrl, ICON_SUGGESTIONS, STICKER_GROUPS, STICKER_PALETTE, stickerSpec, stickerLabel, STICKER_DEFAULT_LABEL, REGION_COLOR, REGION_NAME, relLum, hexRgb, rgba, splitGradientStopColor,
@@ -161,6 +161,8 @@ const ICON_PATHS = {
   'align-top': 'M2 3h20|fillrect:6,6,4,7,1|fillrect:14,6,4,12,1',
   'align-v-center': 'M2 12h20|fillrect:6,8.5,4,7,1|fillrect:14,6,4,12,1',
   'align-bottom': 'M2 21h20|fillrect:6,11,4,7,1|fillrect:14,6,4,12,1',
+  'dist-h': 'M3 3v18M21 3v18|fillrect:9.5,6,5,12,1',      // distribute horizontally: a block evenly between two edges
+  'dist-v': 'M3 3h18M3 21h18|fillrect:6,9.5,12,5,1',
   minus: 'M5 12h14',
   plus: 'M12 5v14M5 12h14',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v3',
@@ -324,6 +326,10 @@ function FontPicker({ value, onPick, onAdded, onError }) {
   }, [open]);
   let label = value || 'Choose a font…';
   for (const g of FONT_GROUPS) { const f = g.fonts.find(([, v]) => v === value); if (f) { label = f[0]; break; } }
+  // The selected text's font leads the list ("Current"), moved out of its own group.
+  const cur = FONT_GROUPS.flatMap(g => g.fonts).find(([, v]) => v === value);
+  const installedGroups = (cur ? [{ label: 'Current', fonts: [cur] }] : [])
+    .concat(FONT_GROUPS.map(g => ({ label: g.label, fonts: g.fonts.filter(f => f !== cur) })).filter(g => g.fonts.length));
   const rowKey = (fn) => (e) => { if (e.key === 'Enter') { e.preventDefault(); fn(); } };
   return (
     <div className="cm-font-anchor" ref={ref}>
@@ -352,7 +358,7 @@ function FontPicker({ value, onPick, onAdded, onError }) {
                 {isInstalled(f.name) ? <span className="tag ok">Added</span> : <span className="tag add">+ Add</span>}
               </div>
             )) : <div className="cm-font-empty">No match for “{gname.trim()}”.<br />Press Enter to try that exact name on Google Fonts.</div>)
-              : FONT_GROUPS.map(g => (
+              : installedGroups.map(g => (
                 <React.Fragment key={g.label}>
                   <div className="cm-font-grp-label">{g.label}</div>
                   {g.fonts.map(([l, v]) => (
@@ -370,6 +376,61 @@ function FontPicker({ value, onPick, onAdded, onError }) {
             <input ref={fileRef} type="file" accept=".ttf,.otf,.woff,.woff2" hidden
               onChange={e => { const f = e.target.files[0]; e.target.value = ''; if (f) add(() => addCustomFont(f)); }} />
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* The Canvasmith wordmark; with the capstudio prop it becomes the app menu's button. */
+function Brand() {
+  return (
+    <strong style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 7 }}>
+      <span style={{ width: 8, height: 8, borderRadius: 2.5, background: 'var(--cm-accent)', boxShadow: '0 0 0 3px color-mix(in srgb, var(--cm-accent) 18%, transparent)' }} />
+      Canvasmith
+    </strong>
+  );
+}
+const APP_ITEMS = [
+  ['editor', 'Editor', 'Design & photo editing', 'linear-gradient(135deg,#5b8def,#8b5cf6)', <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="M21 17l-5-5-8 8" /></>],
+  ['video', 'Video editor', 'Timeline, clips & effects', 'linear-gradient(135deg,#f97316,#ec4899)', <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 9.5v5l4.5-2.5z" fill="currentColor" /></>],
+  ['captions', 'Caption studio', 'Auto captions for your videos', 'linear-gradient(135deg,#10b981,#0ea5e9)', <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6M17 10.2a2.2 2.2 0 1 0 0 3.6" /></>],
+];
+function AppMenu({ app, open, setOpen, onPick, pages }) {
+  const ref = useRef(null), btnRef = useRef(null), popRef = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const items = [...popRef.current.querySelectorAll('button')];
+    (items.find(i => i.getAttribute('aria-checked') === 'true') || items[0]).focus();
+    const off = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const blur = () => setOpen(false);   // a click inside a CapStudio frame
+    document.addEventListener('pointerdown', off); window.addEventListener('blur', blur);
+    return () => { document.removeEventListener('pointerdown', off); window.removeEventListener('blur', blur); };
+  }, [open, setOpen]);
+  const close = (focus) => { setOpen(false); if (focus && btnRef.current) btnRef.current.focus(); };
+  const onKey = (e) => {
+    const items = [...popRef.current.querySelectorAll('button')], k = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(k + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+    else if (e.key === 'Escape' || e.key === 'Tab') close(e.key === 'Escape');
+    e.stopPropagation();   // menu keys must not reach the editor's tool shortcuts
+  };
+  return (
+    <div className="cm-app-menu" ref={ref}>
+      <button ref={btnRef} className="cm-app-menu-btn" aria-haspopup="menu" aria-expanded={open} title="Switch app"
+        onClick={() => setOpen(o => !o)} onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); } }}>
+        <Brand />
+        {pages[app] && <span className="cur">· {pages[app].title}</span>}
+        <span className="caret"><Icon name="chevronD" size={12} /></span>
+      </button>
+      {open && (
+        <div className="cm-app-menu-pop" role="menu" aria-label="Apps" ref={popRef} onKeyDown={onKey}>
+          {APP_ITEMS.map(([k, name, desc, bg, glyph]) => (
+            <button key={k} role="menuitemradio" aria-checked={k === app} onClick={() => { onPick(k); close(true); }}>
+              <span className="ico" style={{ background: bg }}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{glyph}</svg></span>
+              <span><div className="nm">{name}</div><div className="ds">{desc}</div></span>
+              <svg className="ok" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12l5 5L20 6" /></svg>
+            </button>
+          ))}
         </div>
       )}
     </div>
@@ -785,6 +846,7 @@ function readProps(ed) {
       offsetY: (o.shadow && o.shadow.offsetY) || 0,
     },
     canGroup: o.type === 'activeSelection',
+    selCount: o.type === 'activeSelection' ? o.size() : 1,
     canUngroup: o.type === 'group',
     combine: ed.combineInfo(),
     hasSelectionPixels: !!ed.selection, selFeather: (ed.selection && ed.selection.feather) || 0,
@@ -848,6 +910,31 @@ const CSS = `
 .cm-root[data-side-collapsed=true]{grid-template-columns:56px 290px 1fr 0px}
 .cm-root[data-left-collapsed=true][data-side-collapsed=true]{grid-template-columns:56px 0px 1fr 0px}
 .cm-top{grid-column:1/5;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--cm-line);background:var(--cm-panel)}
+/* App menu on the logo (capstudio prop): Editor, Video editor (CapStudio /edit), Caption studio (CapStudio /). The CapStudio view is absolutely positioned over grid row 2,
+   so it never takes part in the grid's auto-placement of the editor's own panels. */
+.cm-app-menu{position:relative;flex:none}
+.cm-app-menu-btn{all:unset;cursor:pointer;display:flex;align-items:center;gap:6px;padding:3px 6px 3px 3px;margin-left:-3px;border-radius:8px;color:var(--cm-ink)}
+.cm-app-menu-btn:hover,.cm-app-menu-btn[aria-expanded=true]{background:var(--cm-panel-2)}
+.cm-app-menu-btn:focus-visible{box-shadow:0 0 0 2px var(--cm-accent)}
+.cm-app-menu-btn .cur{font-size:12px;font-weight:600;color:var(--cm-dim)}
+.cm-app-menu-btn .caret{display:flex;color:var(--cm-dim)}
+.cm-app-menu-pop{position:absolute;top:calc(100% + 6px);left:-3px;min-width:248px;z-index:60;padding:5px;border-radius:10px;background:var(--cm-panel);border:1px solid var(--cm-line);box-shadow:0 12px 32px rgba(0,0,0,.32)}
+.cm-app-menu-pop button{all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:grid;grid-template-columns:30px 1fr 16px;align-items:center;gap:10px;padding:7px 8px;border-radius:7px}
+.cm-app-menu-pop button:hover,.cm-app-menu-pop button:focus-visible{background:var(--cm-panel-2)}
+.cm-app-menu-pop .ico{width:30px;height:30px;border-radius:7px;display:grid;place-items:center;color:#fff}
+.cm-app-menu-pop .nm{font-size:13px;font-weight:600;color:var(--cm-ink)}
+.cm-app-menu-pop .ds{font-size:11.5px;color:var(--cm-dim);margin-top:1px}
+.cm-app-menu-pop .ok{color:var(--cm-accent);visibility:hidden}
+.cm-app-menu-pop button[aria-checked=true] .ok{visibility:visible}
+.cm-capstudio{position:absolute;grid-column:1/-1;grid-row:2/3;inset:0;z-index:40;background:#050505}
+.cm-capstudio[hidden]{display:none}
+.cm-capstudio iframe{display:block;width:100%;height:100%;border:0}
+.cm-capstudio iframe[hidden]{display:none}
+.cm-capstudio-down{position:absolute;inset:0;display:grid;place-items:center;color:#d4d4d8;text-align:center;padding:24px}
+.cm-capstudio-down code{background:#18181b;padding:2px 6px;border-radius:5px;color:#fafafa}
+.cm-capstudio-down button{margin-top:14px;padding:6px 14px;border-radius:8px;border:1px solid #3f3f46;background:#18181b;color:#fafafa;cursor:pointer;font:inherit}
+.cm-root:not([data-app=editor]) .cm-top{position:relative;z-index:41}
+.cm-root:not([data-app=editor]) .cm-top > :not(.cm-app-menu):not(.cm-theme-btn){visibility:hidden}
 .cm-rail{display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 8px;border-right:1px solid var(--cm-line);background:var(--cm-panel);overflow-y:auto;overflow-x:visible;position:relative;z-index:10}
 .cm-rail-group{position:relative}
 .cm-rail-btn{all:unset;box-sizing:border-box;cursor:pointer;width:40px;height:36px;border-radius:9px;display:flex;align-items:center;justify-content:center;position:relative;color:var(--cm-dim);transition:background .12s}
@@ -1133,8 +1220,8 @@ const CSS = `
 .cm-props-title{font-family:"Bricolage Grotesque",inherit,sans-serif;font-size:15px;font-weight:600}
 .cm-side-body .cm-field input,.cm-side-body .cm-select{border-radius:6px;height:34px;padding:0 10px}
 .cm-side-body .cm-select{padding-right:34px}
-.cm-side-body .cm-row .cm-icon-btn,.cm-side-body .cm-align button{height:32px;border-radius:6px;background:var(--cm-panel-2);border-color:var(--cm-line-soft);color:var(--cm-ink)}
-.cm-side-body .cm-row .cm-icon-btn:hover,.cm-side-body .cm-align button:hover{border-color:var(--cm-dim-2)}
+.cm-side-body .cm-row .cm-icon-btn,.cm-side-body .cm-align button,.cm-side-body .cm-dist button:not(:disabled){height:32px;border-radius:6px;background:var(--cm-panel-2);border-color:var(--cm-line-soft);color:var(--cm-ink)}
+.cm-side-body .cm-row .cm-icon-btn:hover,.cm-side-body .cm-align button:hover,.cm-side-body .cm-dist button:not(:disabled):hover{border-color:var(--cm-dim-2)}
 .cm-side-body .cm-btn{border-radius:6px}
 .cm-side-body .cm-swatch-row{gap:10px}
 .cm-side-body .cm-swatch-row input[type=color]{width:36px;height:34px;flex:none}
@@ -1508,6 +1595,10 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px color-mix
 .cm-align{gap:4px}
 .cm-align button{height:28px;border:none;border-radius:6px;background:var(--cm-ctl);color:var(--cm-dim)}
 .cm-align button:hover{border:none;background:var(--cm-ctl-hover);color:var(--cm-ink)}
+.cm-dist{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:-4px 0 10px}
+.cm-dist button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;height:28px;border-radius:6px;background:var(--cm-ctl);color:var(--cm-dim);font-size:11.5px}
+.cm-dist button:hover:not(:disabled){background:var(--cm-ctl-hover);color:var(--cm-ink)}
+.cm-dist button:disabled{opacity:.4;cursor:default}
 .cm-seg{gap:2px;padding:2px;border:none;border-radius:7px;background:var(--cm-ctl)}
 .cm-seg .cm-btn{height:26px;background:none;border-radius:5px;font-size:11.5px}
 .cm-seg .cm-btn[data-on=true],.cm-seg .cm-btn[data-on=true]:hover{background:var(--cm-seg-on);color:var(--cm-ink);box-shadow:var(--cm-shadow-sm);filter:none;font-weight:600}
@@ -1674,9 +1765,43 @@ function HslMixer({ hsl, onChange, onCommit }) {
   );
 }
 
-export function CanvasmithEditor({ fabric, width = 1080, height = 1080, image = null, ai = 'gemini', theme = {}, mode, bridge = true, autosave = true, openCvUrl, onReady, onExport }) {
+export function CanvasmithEditor({ fabric, width = 1080, height = 1080, image = null, ai = 'gemini', theme = {}, mode, bridge = true, autosave = true, openCvUrl, capstudio, onReady, onExport }) {
   const canvasRef = useRef(null);
   const stageRef = useRef(null);
+  /* App menu on the logo: off unless the host passes capstudio (true = http://localhost:8000/, or a URL).
+     Video editor = CapStudio's /edit page, Caption studio = its / page; each gets its own frame, created
+     the first time it's opened and kept, so switching keeps work in both. Hash: #video / #captions. */
+  const capUrl = capstudio ? (typeof capstudio === 'string' ? capstudio : 'http://localhost:8000/') : null;
+  // ?embed=1: CapStudio hides its own logo and Captions | Editor switch — this menu does that job.
+  const capPages = useMemo(() => {
+    if (!capUrl) return {};
+    const page = (path) => { const u = new URL(path, capUrl); u.searchParams.set('embed', '1'); return u.href; };
+    return { video: { url: page('edit'), title: 'Video editor' }, captions: { url: page('index.html'), title: 'Caption studio' } };
+  }, [capUrl]);
+  const [app, setApp] = useState(() => {
+    if (!capUrl || typeof location === 'undefined') return 'editor';
+    const h = location.hash.slice(1);
+    return h === 'capstudio' ? 'captions' : (h === 'video' || h === 'captions' ? h : 'editor');
+  });
+  const [appMenu, setAppMenu] = useState(false);
+  const [cap, setCap] = useState({ loaded: {}, down: false });
+  /* CapStudio follows this editor's light/dark mode: a frame opens with &theme= (no dark flash), and a
+     later toggle is posted to the open frames (see the effect after mode_). Each frame's src is fixed
+     when it's first shown — changing it would reload the frame and lose the work in it. */
+  const capModeRef = useRef(mode || 'light');
+  const capSrc = useRef({});
+  const capSrcOf = (k, url) => capSrc.current[k] || (capSrc.current[k] = url + '&theme=' + capModeRef.current);
+  const probeCap = useCallback(async (which) => {
+    setCap(c => ({ ...c, down: false }));
+    try { await fetch(capUrl, { mode: 'no-cors', cache: 'no-store' }); setCap(c => ({ loaded: { ...c.loaded, [which]: true }, down: false })); }
+    catch (e) { setCap(c => ({ ...c, down: true })); }
+  }, [capUrl]);
+  useEffect(() => {
+    if (!capUrl) return;
+    if (capPages[app] && !cap.loaded[app]) probeCap(app);
+    try { history.replaceState(null, '', capPages[app] ? '#' + app : location.pathname + location.search); } catch (e) { }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app, capUrl]);
   const rootRef = useRef(null);
   const leftRef = useRef(null);
   const sideRef = useRef(null);
@@ -1801,7 +1926,13 @@ export function CanvasmithEditor({ fabric, width = 1080, height = 1080, image = 
   const aiPromptRef = useRef(null), aiRefFileRef = useRef(null);
   const [aiBusyKind, setAiBusyKind] = useState(null);   // which AI-tab button is spinning
   const [needKey, setNeedKey] = useState(false);
-  const [mode_, setMode] = useState(mode || 'dark');
+  const [mode_, setMode] = useState(mode || 'light');   // light by default; the host's `mode` prop overrides
+  useEffect(() => {
+    capModeRef.current = mode_;
+    if (!capUrl || !rootRef.current) return;
+    const origin = new URL(capUrl, location.href).origin;
+    rootRef.current.querySelectorAll('.cm-capstudio iframe').forEach(f => { try { f.contentWindow.postMessage({ type: 'canvasmith:theme', mode: mode_ }, origin); } catch (e) { } });
+  }, [mode_, capUrl]);
   const [sideTab, setSideTab] = useState('layer');
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
@@ -2353,7 +2484,7 @@ export function CanvasmithEditor({ fabric, width = 1080, height = 1080, image = 
   const pick = useCallback((t) => ed().setTool(t), []);
   const activeLayer = layers.find(l => l.active);
   const align = (edge) => activeLayer && ed().alignLayer(activeLayer.id, edge);
-  const duplicate = () => activeLayer && ed().duplicateLayer(activeLayer.id);
+  const duplicate = () => ed().duplicateSelection();   // one layer or a whole multi-selection
   const toggleSnap = () => { const on = !snapOn; setSnapOn(on); ed().setSnapEnabled(on); };
   // Brush/Color section visibility — only show for tools that actually read toolOpts.color/fill,
   // and only show the Size/Soft/Opacity sliders for the subset that's an actual paint brush.
@@ -3447,8 +3578,8 @@ export function CanvasmithEditor({ fabric, width = 1080, height = 1080, image = 
       <button className="cm-lp-tbtn" title="Add adjustment layer" onClick={() => ed().addAdjustmentLayer()}><Icon name="contrast" size={16} /></button>
       <span style={{ flex: 1 }} />
       <button className="cm-lp-tbtn" title={snapOn ? 'Snap to grid: on' : 'Snap to grid: off'} aria-pressed={snapOn} data-on={snapOn} onClick={toggleSnap}><Icon name="magnet" size={16} /></button>
-      <button className="cm-lp-tbtn" title="Duplicate layer" disabled={!activeLayer} onClick={duplicate}><Icon name="duplicate" size={16} /></button>
-      <button className="cm-lp-tbtn" title="Delete layer" disabled={!activeLayer} onClick={() => activeLayer && ed().removeLayer(activeLayer.id)}><Icon name="trash" size={16} /></button>
+      <button className="cm-lp-tbtn" title="Duplicate layer" disabled={!activeLayer && !props.canGroup} onClick={duplicate}><Icon name="duplicate" size={16} /></button>
+      <button className="cm-lp-tbtn" title="Delete layer" disabled={!activeLayer && !props.canGroup} onClick={() => ed().deleteSelection()}><Icon name="trash" size={16} /></button>
     </div>
   );
   const activeObj = edRef.current && edRef.current.fc && edRef.current.fc.getActiveObject();
@@ -3741,18 +3872,29 @@ export function CanvasmithEditor({ fabric, width = 1080, height = 1080, image = 
       </div>
   ) : null;
   return (
-    <div className="cm-root" ref={rootRef} style={style} data-cm-mode={mode_} data-left-collapsed={leftCollapsed} data-side-collapsed={sideCollapsed}>
+    <div className="cm-root" ref={rootRef} style={style} data-app={app} data-cm-mode={mode_} data-left-collapsed={leftCollapsed} data-side-collapsed={sideCollapsed}>
       <style>{CSS}</style>
       <svg width="0" height="0" style={{ position: 'absolute' }}>
         <defs><linearGradient id="cm-grad-icon" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="var(--cm-accent)" /><stop offset="1" stopColor="var(--cm-ink)" />
         </linearGradient></defs>
       </svg>
+      {capUrl && (
+        <div className="cm-capstudio" hidden={!capPages[app]}>
+          {Object.entries(capPages).map(([k, pg]) => cap.loaded[k] && (
+            <iframe key={k} title={pg.title} src={capSrcOf(k, pg.url)} hidden={k !== app} allow="clipboard-read; clipboard-write; fullscreen; autoplay" />
+          ))}
+          {cap.down && (
+            <div className="cm-capstudio-down"><div>
+              <p style={{ fontSize: 15, margin: '0 0 6px', color: '#fafafa' }}>CapStudio isn't running</p>
+              <p style={{ margin: 0 }}>Start it with <code>npm run dev</code> (serves <code>{capUrl}</code>), then retry.</p>
+              <button onClick={() => probeCap(app)}>Retry</button>
+            </div></div>
+          )}
+        </div>
+      )}
       <div className="cm-top">
-        <strong style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 7 }}>
-          <span style={{ width: 8, height: 8, borderRadius: 2.5, background: 'var(--cm-accent)', boxShadow: '0 0 0 3px color-mix(in srgb, var(--cm-accent) 18%, transparent)' }} />
-          Canvasmith
-        </strong>
+        {capUrl ? <AppMenu app={app} open={appMenu} setOpen={setAppMenu} onPick={setApp} pages={capPages} /> : <Brand />}
         <span className="cm-hdiv" />
         <button className="cm-btn" title="Start a new document (clears the current one)" onClick={newDocument}><Icon name="plus" size={13} /> New</button>
         <button className="cm-btn" title="Open image…" onClick={openImagePick}><Icon name="folder" size={15} /> Open image…</button>
@@ -3849,7 +3991,7 @@ export function CanvasmithEditor({ fabric, width = 1080, height = 1080, image = 
           <span className="cm-zoom-div cm-zoom-extra" />
           <button className={'cm-icon-btn' + (voiceOn ? ' cm-voice-on' : '')} title='Voice control — say "brush", "undo", "make it red"…' aria-pressed={voiceOn} onClick={toggleVoice}><Icon name="mic" size={14} /></button>
         </div>
-        <button className="cm-icon-btn" title={mode_ === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={() => setMode(mode_ === 'dark' ? 'light' : 'dark')}>
+        <button className="cm-icon-btn cm-theme-btn" title={mode_ === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={() => setMode(mode_ === 'dark' ? 'light' : 'dark')}>
           <Icon name={mode_ === 'dark' ? 'sun' : 'moon'} />
         </button>
         <span className="cm-hdiv" />
@@ -3914,7 +4056,8 @@ export function CanvasmithEditor({ fabric, width = 1080, height = 1080, image = 
                 aria-label={shownLabel}
                 aria-pressed={!!activeId}
                 aria-expanded={ids.length > 1 ? railFlyout === gi : undefined}
-                onMouseEnter={(e) => setRailTip({ text: shownLabel, rect: e.currentTarget.getBoundingClientRect() })}
+                /* No tip while this group's flyout is open — it would cover the flyout's first row. */
+                onMouseEnter={(e) => { if (railFlyout !== gi) setRailTip({ text: shownLabel, rect: e.currentTarget.getBoundingClientRect() }); }}
                 onMouseLeave={() => setRailTip(null)}
                 onClick={() => { setRailTip(null); pick(shownId); setRailFlyout(f => (ids.length > 1 ? (f === gi ? -1 : gi) : -1)); }}
               >
@@ -4347,6 +4490,15 @@ export function CanvasmithEditor({ fabric, width = 1080, height = 1080, image = 
                       ].map(([edge, icon]) => (
                         <button key={edge} title={'Align ' + edge} onClick={() => align(edge)}>
                           <Icon name={icon} size={16} />
+                        </button>
+                      ))}
+                    </div>
+                    {/* Distribute needs three or more layers selected (with two there's no gap to even out). */}
+                    <div className="cm-dist">
+                      {[['horizontal', 'dist-h', '\u2194', 'left to right'], ['vertical', 'dist-v', '\u2195', 'top to bottom']].map(([axis, icon, arrow, dir]) => (
+                        <button key={axis} disabled={(props.selCount || 0) < 3} aria-label={'Distribute ' + axis + 'ly'}
+                          title={'Distribute ' + axis + 'ly \u2014 equal gaps ' + dir + ' (select 3 or more layers)'} onClick={() => ed().distributeSelection(axis)}>
+                          <Icon name={icon} size={15} /><span>Distribute {arrow}</span>
                         </button>
                       ))}
                     </div>

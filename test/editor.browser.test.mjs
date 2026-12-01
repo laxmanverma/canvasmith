@@ -176,6 +176,24 @@ test('browser: Ctrl+wheel zooms one comfortable step per notch, not ×6', async 
   assert.ok(z2 / z1 < 0.95 && z2 / z1 >= 0.8 - 1e-9, 'one notch out: ×' + (z2 / z1));
 });
 
+test('browser: trackpad two-finger swipe pans the canvas; a mouse wheel notch still zooms', async () => {
+  const r = await page.evaluate(() => {
+    const fc = window.__ed.fc, el = fc.upperCanvasEl;
+    const fire = (o) => el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 100, clientY: 100, deltaMode: 0, ...o }));
+    const v0 = fc.viewportTransform.slice();
+    fire({ deltaX: 30, deltaY: 0 });   // swipe left
+    const v1 = fc.viewportTransform.slice();
+    fire({ deltaX: -30, deltaY: 10 }); // swipe back right, a little down
+    const v2 = fc.viewportTransform.slice();
+    const z0 = fc.getZoom();
+    fire({ deltaX: 0, deltaY: -100, wheelDeltaY: 120 });   // mouse wheel notch
+    return { v0, v1, v2, z0, z1: fc.getZoom() };
+  });
+  assert.equal(r.v1[4], r.v0[4] - 30); assert.equal(r.v1[5], r.v0[5]); assert.equal(r.v1[0], r.v0[0]);
+  assert.equal(r.v2[4], r.v0[4]); assert.equal(r.v2[5], r.v0[5] - 10);
+  assert.ok(r.z1 > r.z0, 'mouse wheel still zooms');
+});
+
 test('browser: undo/redo reverts and reapplies a committed transform', async () => {
   await page.evaluate(() => window.__ed.setTool('rect'));
   const canvasBox = await page.locator('#cv').boundingBox();
@@ -1686,6 +1704,38 @@ test('browser: aiExtendBackground reports no_gap without calling the AI when the
   assert.equal(result.status, 'error');
   assert.equal(result.reason, 'no_gap');
   assert.equal(result.called, false);   // the gap check short-circuits before any AI call
+});
+
+/* ── detectRegions must merge local TEXT boxes before edge boxes. Regression: the edge detector
+   also boxes each word of a headline; merged first, the words became 'product' regions and the
+   real text line was dropped as a "grouping" — GrabCut then left most letters in the background. */
+test('browser: detectRegions keeps a headline as one text region, not per-word product boxes', async () => {
+  const regions = await page.evaluate(async () => {
+    const ed = window.__ed;
+    ed.detectObjects = async () => ({ status: 'ok', result: {
+      boxes: [{ x: 40, y: 33, w: 137, h: 29 }, { x: 186, y: 33, w: 70, h: 29 }, { x: 38, y: 108, w: 113, h: 153 }],
+      textBoxes: [{ x: 41, y: 33, w: 216, h: 29 }],
+    } });
+    const r = await ed.detectRegions();
+    return r.result.regions.map(rg => rg.type);
+  });
+  assert.deepEqual(regions.sort(), ['product', 'text']);
+});
+
+/* ── ...and the reverse: the local text pass fires on photo texture (a pedestal, fur, a pack's
+   print). A "text" box inside a much bigger object box must be dropped — not lifted as text
+   (which hollowed out the product photo) and not allowed to get the object rejected. */
+test('browser: detectRegions drops false text boxes inside an object and keeps the object', async () => {
+  const regions = await page.evaluate(async () => {
+    const ed = window.__ed;
+    ed.detectObjects = async () => ({ status: 'ok', result: {
+      boxes: [{ x: 160, y: 40, w: 200, h: 240 }],
+      textBoxes: [{ x: 165, y: 220, w: 190, h: 40 }, { x: 300, y: 150, w: 20, h: 12 }, { x: 20, y: 20, w: 120, h: 24 }],
+    } });
+    const r = await ed.detectRegions();
+    return r.result.regions.map(rg => rg.type + '@' + Math.round(rg.bbox.x));
+  });
+  assert.deepEqual(regions.sort(), ['product@40', 'text@5']);
 });
 
 /* ── region review: commitRegions maps a detected region's type to its committed layer's ROLE
@@ -3849,6 +3899,100 @@ test('browser: ⌘C then ⌘V with a lasso/marquee selection pastes those pixels
   await page.waitForFunction(() => window.__ed.fc.getObjects().length === 2);
   const r = await page.evaluate(() => { const ed = window.__ed, o = ed.fc.getObjects()[1]; return { l: Math.round(o.left), t: Math.round(o.top), w: Math.round(o.getScaledWidth()), h: Math.round(o.getScaledHeight()), sel: !!ed.selection, active: ed.fc.getActiveObject() === o }; });
   assert.deepEqual(r, { l: 40, t: 30, w: 30, h: 20, sel: false, active: true });
+});
+
+// Drags the scene point (x, y) by (dx, dy) with modifier keys held, like a user would.
+const modDrag = async (mods, x, y, dx, dy) => {
+  const at = await sceneToScreen();
+  for (const m of mods) await page.keyboard.down(m);
+  await page.mouse.move(...at(x, y)); await page.mouse.down();
+  await page.mouse.move(...at(x + dx, y + dy), { steps: 8 }); await page.mouse.up();
+  for (const m of mods) await page.keyboard.up(m);
+};
+const twoRects = (multi) => page.evaluate((multi) => {
+  const ed = window.__ed, F = ed.fabric;
+  const a = new F.Rect({ left: 100, top: 100, width: 120, height: 120, fill: '#e33' }), b = new F.Rect({ left: 300, top: 100, width: 120, height: 120, fill: '#33e' });
+  a.id = 'dup-a'; b.id = 'dup-b';
+  ed.fc.add(a, b); ed.setTool('select');
+  ed.fc.setActiveObject(multi ? new F.ActiveSelection([a, b], { canvas: ed.fc }) : a);
+  ed.fc.renderAll(); ed.commit('add');
+}, multi);
+// absolute centres (members of a multi-selection keep coordinates relative to it)
+const centres = () => page.evaluate(() => window.__ed.fc.getObjects().filter(o => o.type === 'rect').map(o => { const m = o.calcTransformMatrix(); return [o.id === 'dup-a' || o.id === 'dup-b' ? o.id : 'copy', Math.round(m[4]), Math.round(m[5])]; }));
+
+test('browser: Option+Shift+drag duplicates the layer and locks the move to one axis', async () => {
+  await twoRects(false);
+  await modDrag(['Alt', 'Shift'], 160, 160, 150, 20);
+  await page.waitForFunction(() => window.__ed.fc.getObjects().filter(o => o.type === 'rect').length === 3);
+  assert.deepEqual(await centres(), [['copy', 161, 161], ['dup-a', 311, 161], ['dup-b', 361, 161]]);
+});
+
+test('browser: Option(+Shift)+drag on a multi-selection copies every member in place — one undo step', async () => {
+  // Regression: an ActiveSelection was cloned as one bogus "activeSelection copy" layer and its members
+  // jumped; with Shift too, mouse-down dropped the grabbed layer from the selection instead.
+  await twoRects(true);
+  await modDrag(['Alt', 'Shift'], 160, 160, 150, 20);
+  await page.waitForFunction(() => window.__ed.fc.getObjects().filter(o => o.type === 'rect').length === 4);
+  assert.deepEqual(await centres(), [['copy', 161, 161], ['dup-a', 311, 161], ['copy', 361, 161], ['dup-b', 511, 161]]);
+  assert.equal(await page.evaluate(() => window.__ed.fc.getObjects().some(o => o.type === 'activeSelection')), false);
+  await page.evaluate(() => window.__ed.undo());
+  await page.waitForFunction(() => window.__ed.fc.getObjects().filter(o => o.type === 'rect').length === 2);
+});
+
+test('browser: distributeSelection evens the gaps between 3+ layers on either axis; fewer is a no-op', async () => {
+  const r = await page.evaluate(() => {
+    const ed = window.__ed, F = ed.fabric;
+    const rs = [[60, 80, 50], [140, 300, 90], [400, 120, 60]].map(([x, y, w]) => new F.Rect({ left: x, top: y, width: w, height: w, fill: '#4a7', strokeWidth: 0 }));
+    ed.fc.add(...rs); ed.commit('add');
+    ed.fc.setActiveObject(new F.ActiveSelection(rs.slice(0, 2), { canvas: ed.fc }));
+    const two = ed.distributeSelection('horizontal');
+    ed.fc.discardActiveObject();
+    ed.fc.setActiveObject(new F.ActiveSelection(rs, { canvas: ed.fc }));
+    const h = ed.distributeSelection('horizontal'), v = ed.distributeSelection('vertical');
+    ed.fc.discardActiveObject();
+    const bs = rs.map(o => o.getBoundingRect(true, true));
+    const gaps = (k, s) => { const L = bs.slice().sort((a, b) => a[k] - b[k]); return L.slice(1).map((b, i) => Math.round(b[k] - L[i][k] - L[i][s])); };
+    return { two, h, v, gh: gaps('left', 'width'), gv: gaps('top', 'height') };
+  });
+  assert.deepEqual(r, { two: false, h: true, v: true, gh: [100, 100], gv: [55, 55] });
+});
+
+test('browser: ⌘D with several layers selected duplicates all of them — one undo step', async () => {
+  // Regression: ⌘D (and the Layers panel's Duplicate/Delete buttons) only knew a single active layer.
+  await page.evaluate(() => {
+    const ed = window.__ed, F = ed.fabric;
+    const a = new F.Rect({ left: 10, top: 10, width: 40, height: 40, fill: '#f00' }), b = new F.Rect({ left: 80, top: 10, width: 40, height: 40, fill: '#00f' });
+    ed.fc.add(a, b); ed.commit('add');
+    ed.setTool('select'); ed.fc.setActiveObject(new F.ActiveSelection([a, b], { canvas: ed.fc })); ed.fc.renderAll();
+  });
+  const n0 = await page.evaluate(() => window.__ed.fc.getObjects().length);
+  await page.keyboard.press('ControlOrMeta+d');
+  await page.waitForFunction((n) => window.__ed.fc.getObjects().length === n + 2, n0);
+  assert.equal(await page.evaluate(() => window.__ed.fc.getActiveObject().type), 'activeSelection');
+  await page.evaluate(() => window.__ed.undo());
+  await page.waitForFunction((n) => window.__ed.fc.getObjects().length === n, n0);
+});
+
+test('browser: Shift+corner-drag keeps proportions on a shape, a photo and a text alike', async () => {
+  // Regression: photos/text are proportional by default and Fabric's Shift TOGGLED that — Shift squashed them.
+  const at = await sceneToScreen();
+  for (const kind of ['rect', 'image', 'text']) {
+    const br = await page.evaluate(async (kind) => {
+      const ed = window.__ed, F = ed.fabric;
+      let o;
+      if (kind === 'rect') o = new F.Rect({ left: 100, top: 100, width: 200, height: 100, fill: '#e33' });
+      else if (kind === 'text') o = new F.Textbox('Hello world', { left: 100, top: 100, width: 200, fontSize: 40 });
+      else { const c = document.createElement('canvas'); c.width = 200; c.height = 100; c.getContext('2d').fillRect(0, 0, 200, 100); o = await new Promise(r => F.Image.fromURL(c.toDataURL(), r)); o.set({ left: 100, top: 100 }); }
+      o.id = 'shift-' + kind;
+      ed.fc.add(o); ed.setTool('select'); ed.fc.setActiveObject(o); o.setCoords(); ed.fc.renderAll();
+      return o.aCoords.br;
+    }, kind);
+    await page.keyboard.down('Shift');
+    await page.mouse.move(...at(br.x, br.y)); await page.mouse.down(); await page.mouse.move(...at(br.x + 120, br.y + 10), { steps: 8 }); await page.mouse.up();
+    await page.keyboard.up('Shift');
+    const s = await page.evaluate((id) => { const o = window.__ed._byId(id); window.__ed.fc.remove(o); return [o.scaleX, o.scaleY]; }, 'shift-' + kind);
+    assert.ok(s[0] > 1.2 && Math.abs(s[0] - s[1]) < 0.01, `${kind}: Shift+corner should scale uniformly, got ${s}`);
+  }
 });
 
 test('browser: corner-dragging a photo, a text or a sticker keeps its proportions; a plain shape scales freely', async () => {

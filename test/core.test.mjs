@@ -1015,13 +1015,29 @@ test('voice offline: never calls the AI provider, even with a key, and says what
   let aiCalls = 0;
   const ed = { tool: 'select', layers: () => [], W: 100, H: 100, ai: { provider: () => ({ hasKey: () => true }), can: () => true, run: async () => { aiCalls++; return { status: 'ok', result: [] }; } } };
   const f = fakeSR(), events = [];
-  installVoice(ed, { win: { SpeechRecognition: f.SR }, onStatus: (s) => events.push(s) }).start();
+  installVoice(ed, { offline: true, win: { SpeechRecognition: f.SR }, onStatus: (s) => events.push(s) }).start();
   say(f, 'draw a squre'); await wait();
   assert.equal(aiCalls, 0);
   assert.match(events.at(-1).message, /did you mean "draw a square"/);
   say(f, 'blorp'); await wait();
   assert.equal(aiCalls, 0);
   assert.match(events.at(-1).message, /Didn't understand "blorp"/);
+});
+
+test('voice auto (default): uses the AI only while the provider has a key', async () => {
+  let aiCalls = 0, key = false;
+  const ed = { tool: 'select', layers: () => [], W: 100, H: 100, ai: { provider: () => ({ hasKey: () => key }), can: () => true, run: async () => { aiCalls++; return { status: 'ok', result: [{ action: 'undo' }] }; } }, undo: () => {} };
+  const f = fakeSR(), events = [];
+  installVoice(ed, { win: { SpeechRecognition: f.SR }, onStatus: (s) => events.push(s) }).start();
+  say(f, 'blorp'); await wait();
+  assert.equal(aiCalls, 0);
+  assert.match(events.at(-1).message, /add a Gemini key/);
+  key = true;                                // key added at runtime — no reinstall needed
+  say(f, 'make it look nicer somehow'); await wait();
+  assert.equal(aiCalls, 1);
+  assert.equal(events.at(-1).state, 'done');
+  say(f, 'undo'); await wait();              // grammar hits still skip the AI
+  assert.equal(aiCalls, 1);
 });
 
 test('voice offline: AI-only commands refuse clearly; layer-name selection and local bg removal still work', async () => {

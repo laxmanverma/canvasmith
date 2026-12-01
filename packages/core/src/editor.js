@@ -692,6 +692,21 @@ export class Editor {
        notch, which the pinch rate turned into ×6 per notch (eight notches: 43% → 500%). */
     fc.on('mouse:wheel', (opt) => {
       const e = opt.e;
+      /* Trackpad two-finger swipe pans (left/right and up/down), like any design tool; pinch
+         (ctrlKey) and ⌘/Ctrl+scroll still zoom. A real mouse wheel keeps zooming: it reports
+         whole 120 notches (wheelDeltaY) with no sideways delta, a trackpad reports fine pixel
+         deltas, usually with some deltaX. */
+      // (Chrome on a Mac reports a trackpad's wheelDeltaY as exactly -3 × deltaY.)
+      const mouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && e.wheelDeltaY && e.wheelDeltaY % 120 === 0 && e.wheelDeltaY !== -3 * e.deltaY);
+      if (!e.ctrlKey && !e.metaKey && !mouseWheel) {
+        const vpt = fc.viewportTransform;
+        vpt[4] -= e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+        vpt[5] -= e.shiftKey && !e.deltaX ? 0 : e.deltaY;
+        fc.setViewportTransform(vpt);
+        e.preventDefault(); e.stopPropagation();
+        this._emit('zoom', fc.getZoom());   // overlays (review boxes, AI insert pill) re-anchor on this
+        return;
+      }
       let delta = e.deltaY;
       if (e.deltaMode === 1) delta *= 16;        // lines
       else if (e.deltaMode === 2) delta *= 400;  // pages
@@ -1090,7 +1105,12 @@ export class Editor {
     this._altDup = null;   // never carry an unused arm into a later, plain drag
     if (t === 'select' && e.altKey) {
       const target = this.fc.findTarget(e);
-      if (target && target.selectable && !target.locked) {
+      if (target && target.type === 'activeSelection') {
+        // A multi-selection: every member gets its own copy, left where it started. Each member's
+        // absolute transform is taken now — its own left/top are relative to the selection.
+        const members = target.getObjects().filter(o => !o.locked && o.role !== 'bg');
+        if (members.length) this._altDup = { sel: target, left: target.left, top: target.top, members: members.map(o => ({ o, m: o.calcTransformMatrix() })) };
+      } else if (target && target.selectable && !target.locked) {
         // Left behind at the drag's start position once the drag actually completes — see
         // object:modified below. We don't clone up front: Fabric has already latched its own
         // transform onto `target` by the time this handler runs, so the object visibly dragged
@@ -2727,7 +2747,11 @@ export class Editor {
   /* ── history ──────────────────────────────────────────────────────────────────────────── */
   _bindModified() {
     this.fc.on('object:modified', (opt) => this._onModified(opt));
-    this.fc.on('object:moving', (opt) => this._altDupSpawn(opt && opt.target));
+    this.fc.on('object:moving', (opt) => { this._axisLock(opt); this._altDupSpawn(opt && opt.target); });
+    // Option/Alt+Shift+drag: Shift normally adds the clicked layer to (or drops it from) the
+    // selection on mouse-down; with Option held it's the axis lock instead, so the grab drags.
+    const shouldGroup = this.fc._shouldGroup.bind(this.fc);
+    this.fc._shouldGroup = (e, t) => !(e && e.altKey && this.tool === 'select') && shouldGroup(e, t);
     // Frame labels: click one to make that frame the working frame (view stays where it is).
     this.fc.on('mouse:down', (opt) => {
       if (this.tool !== 'select' || this._frames.length < 2 || !opt || !opt.e) return;
@@ -2837,30 +2861,64 @@ export class Editor {
      in on mouse-up. Fires from object:moving; _onModified then just commits. */
   _altDupSpawn(target) {
     const armed = this._altDup;
-    if (!armed || armed.spawned || !target || target.id !== armed.id) return;
+    if (!armed || armed.spawned || !target || (armed.sel ? target !== armed.sel : target.id !== armed.id)) return;
     if (target.left === armed.left && target.top === armed.top) return;   // not moved yet
     armed.spawned = true;
-    target.clone(clone => {
-      clone.set({ id: uid(), name: (target.renamed ? target.name : layerLabel(target)) + ' copy', renamed: true,
-        left: armed.left, top: armed.top });
+    const copyName = (o) => (o.renamed ? o.name : layerLabel(o)) + ' copy';
+    if (armed.sel) {
+      // Bottom-up, each copy goes just under its original, so the copies keep the originals' order.
+      const objs = this.fc.getObjects(), list = armed.members.slice().sort((a, b) => objs.indexOf(a.o) - objs.indexOf(b.o));
+      armed.clones = [];
+      armed.ready = Promise.all(list.map(({ o, m }) => new Promise(res => o.clone(res, EXTRA)))).then(clones => {
+        clones.forEach((clone, i) => {
+          if (!clone) return;   // e.g. an image whose source failed to reload
+          const { o, m } = list[i];
+          this.fabric.util.applyTransformToObject(clone, m);
+          clone.set({ id: uid(), name: copyName(o), renamed: true });
+          clone.setCoords();
+          this.fc.add(clone);
+          this.fc.moveTo(clone, Math.max(0, this.fc.getObjects().indexOf(o)));
+          armed.clones.push(clone);
+        });
+        this.fc.requestRenderAll();
+      });
+      return;
+    }
+    armed.ready = new Promise(res => target.clone(clone => {
+      clone.set({ id: uid(), name: copyName(target), renamed: true, left: armed.left, top: armed.top });
       this.fc.add(clone);
       this.fc.moveTo(clone, Math.max(0, this.fc.getObjects().indexOf(target)));
-      armed.clone = clone;
+      armed.clones = [clone];
       this.fc.requestRenderAll();
-    }, EXTRA);
+      res();
+    }, EXTRA));
+  }
+  /* Shift while moving locks the move to the axis it has gone furthest along (Figma/Photoshop),
+     measured from where the drag began. Runs before and again after snapping, so a snap can't
+     nudge the locked axis. */
+  _axisLock(opt) {
+    const t = opt && opt.target, tr = opt && opt.transform, e = opt && opt.e;
+    if (!t || !tr || !tr.original || !e || !e.shiftKey) return;
+    const o = tr.original;
+    if (Math.abs(t.left - o.left) >= Math.abs(t.top - o.top)) t.top = o.top; else t.left = o.left;
+    t.setCoords();
   }
   _onModified(opt) {
     const armed = this._altDup; this._altDup = null;
     const target = opt && opt.target;
     if (armed && armed.spawned) {
-      // The copy is already on the canvas. If the drag ended back where it began, drop it again
-      // rather than leaving two stacked identical layers.
-      const c = armed.clone;
-      if (c && target && target.left === armed.left && target.top === armed.top) this.fc.remove(c);
-      this.commit(c && this.fc.getObjects().includes(c) ? 'duplicate-drag' : 'transform');
+      // The copies are on the canvas (or about to be — an image clone is async, so wait for it before
+      // the undo step is taken). If the drag ended back where it began, drop them again rather than
+      // leaving stacked identical layers.
+      Promise.resolve(armed.ready).then(() => {
+        const cs = armed.clones || [];
+        if (target && target.left === armed.left && target.top === armed.top) cs.forEach(c => this.fc.remove(c));
+        this.fc.requestRenderAll();
+        this.commit(cs.some(c => this.fc.getObjects().includes(c)) ? 'duplicate-drag' : 'transform');
+      });
       return;
     }
-    if (armed && target && target.id === armed.id && opt.transform && opt.transform.action === 'drag'
+    if (armed && !armed.sel && target && target.id === armed.id && opt.transform && opt.transform.action === 'drag'
         && (target.left !== armed.left || target.top !== armed.top)) {
       target.clone(clone => {
         clone.set({ id: uid(), name: (target.renamed ? target.name : layerLabel(target)) + ' copy', renamed: true,
@@ -3699,6 +3757,26 @@ export class Editor {
     this.commit('align');
   }
 
+  /* Distribute: space 3+ selected layers evenly along 'horizontal' or 'vertical' — the outermost two
+     stay put and the gaps between neighbours are made equal (Figma's "Distribute horizontal spacing").
+     Returns false (no change) unless a multi-selection of three or more is active. One undo step. */
+  distributeSelection(axis = 'horizontal') {
+    const sel = this.fc.getActiveObject();
+    if (!sel || sel.type !== 'activeSelection' || sel.getObjects().length < 3) return false;
+    const h = axis !== 'vertical';
+    const objs = sel.getObjects().map(o => { o.setCoords(); return { o, b: o.getBoundingRect(true) }; }).sort((p, q) => h ? p.b.left - q.b.left : p.b.top - q.b.top);
+    const size = (x) => h ? x.b.width : x.b.height, pos = (x) => h ? x.b.left : x.b.top;
+    const last = objs[objs.length - 1], span = pos(last) + size(last) - pos(objs[0]);
+    const gap = (span - objs.reduce((t, x) => t + size(x), 0)) / (objs.length - 1);
+    let cur = pos(objs[0]);
+    objs.forEach((x) => { const d = cur - pos(x); if (h) x.o.left = (x.o.left || 0) + d; else x.o.top = (x.o.top || 0) + d; x.o.setCoords(); cur += size(x) + gap; });
+    if (sel.addWithUpdate) sel.addWithUpdate();
+    sel.setCoords();
+    this.fc.renderAll();
+    this.commit('distribute');
+    return true;
+  }
+
   /* The off-canvas mask's fill colour (see the constructor) — a host should call this whenever
      its own stage background changes (e.g. a light/dark theme toggle) so the mask keeps matching
      the surrounding chrome instead of showing a mismatched patch around the artboard. */
@@ -3714,7 +3792,7 @@ export class Editor {
     this._snap = !!on;
     if (on && !this._snapBound) {
       this._snapBound = true;
-      this.fc.on('object:moving', (opt) => { this._snapMove(opt.target); this._liveAdjustmentPreview(); });
+      this.fc.on('object:moving', (opt) => { this._snapMove(opt.target); this._axisLock(opt); this._liveAdjustmentPreview(); });
       this.fc.on('object:scaling', () => this._liveAdjustmentPreview());
       this.fc.on('object:rotating', () => this._liveAdjustmentPreview());
       this.fc.on('object:modified', () => { this._flushFrameJob('adjustment'); this._emit('guides', null); });
@@ -3844,9 +3922,11 @@ export class Editor {
      handle doesn't drive is recomputed from the one it does, using the ratio the object had when
      the drag started (not a hardcoded 1:1), so a non-square shape keeps its own proportions. */
   _bindProportionalSideScale() {
-    // Photos and text keep their proportions on a corner drag (Shift frees them), as in Canva and
-    // Photoshop — a quick resize must not squash a photo or a headline. Shapes keep Figma's free
-    // corners. Fabric reads uniformScaling per scaling tick, so set it as each transform starts.
+    // Photos and text keep their proportions on a corner drag, as in Canva and Photoshop — a quick
+    // resize must not squash a photo or a headline. Shapes keep Figma's free corners. Shift always
+    // means "keep proportions": on a shape it locks them, on a photo/text it changes nothing (Fabric's
+    // own uniScaleKey would TOGGLE it — Shift freed a photo, squashing it). Fabric reads both per
+    // scaling tick, so set them as each transform starts.
     this.fc.on('before:transform', (opt) => {
       const t = opt.transform && opt.transform.target;
       // ...and stickers / ad copy (CTA, badge, price, brand), which are groups with text inside.
@@ -3854,6 +3934,7 @@ export class Editor {
         || (o.type === 'group' && (o.role === 'shape' || !!AD_FACTORIES[o.role]))
         || (o.type === 'activeSelection' && o.getObjects().length > 0 && o.getObjects().every(keep)));
       this.fc.uniformScaling = keep(t);
+      this.fc.uniScaleKey = keep(t) ? null : 'shiftKey';
     });
     this.fc.on('object:scaling', (opt) => {
       const corner = opt.transform && opt.transform.corner;
@@ -6473,9 +6554,22 @@ export class Editor {
         return { x: bb.x / 100 * this.W, y: bb.y / 100 * this.H, w: bb.width / 100 * this.W, h: bb.height / 100 * this.H };
       });
       const aiFound = known.length > 0;
+      // The two local detectors overlap and each fails in its own way, so settle conflicts first:
+      // - a "text" box mostly inside a much bigger edge box is print/texture ON an object (a pack's
+      //   label, fur, a pedestal) — lifting it would punch a hole through the product photo, and
+      //   it would also get the real object rejected below as a "grouping";
+      // - an edge box mostly inside a surviving text box is one word/glyph of that line — as a
+      //   'product' it would be GrabCut, which keeps only fragments of thin glyphs and leaves
+      //   most letters baked into the background;
+      // - an edge box mostly filled by line-shaped text boxes is a text BLOCK (a two-line
+      //   headline), not an object — dropped so its lines stay text.
+      const allText = local.result.textBoxes || [];
+      const lineArea = (e) => allText.filter(t => t.w >= 2.5 * t.h && inside(t, e) > 0.7).reduce((s, t) => s + t.w * t.h, 0);
+      const edge = (local.result.boxes || []).filter(e => lineArea(e) < 0.5 * e.w * e.h);
+      const texts = allText.filter(t => !edge.some(e => inside(t, e) > 0.7 && t.w * t.h < 0.6 * e.w * e.h));
       const candidates = [
-        ...(local.result.boxes || []).map(b => ({ b, type: 'product' })),
-        ...((local.result.textBoxes || [])).map(b => ({ b, type: 'text' })),
+        ...texts.map(b => ({ b, type: 'text' })),
+        ...edge.filter(e => !texts.some(t => inside(e, t) > 0.7)).map(b => ({ b, type: 'product' })),
       ];
       let localObjects = 0;
       for (const { b, type } of candidates) {
@@ -6574,8 +6668,10 @@ export class Editor {
   async _buildRegionLayer(fc, src, rg, opts = {}) {
     const { W = this.W, H = this.H, cutout = true, bgMode } = opts;
     const bbox = rg.bbox || {};
-    const x = (bbox.x || 0) / 100 * W, y = (bbox.y || 0) / 100 * H;
-    const w = (bbox.width || 0) / 100 * W, h = (bbox.height || 0) / 100 * H;
+    // Whole pixels: _cropSource crops at rounded coords, so a fractional left/top would resample
+    // every lifted layer half a pixel off (soft edges, visibly different from the original).
+    const x = Math.round((bbox.x || 0) / 100 * W), y = Math.round((bbox.y || 0) / 100 * H);
+    const w = Math.round((bbox.width || 0) / 100 * W), h = Math.round((bbox.height || 0) / 100 * H);
     if (w < 1 || h < 1) return null;
     const role = REGION_ROLE[rg.type] || rg.type || 'image';
     if (rg.type === 'text') {
@@ -6600,7 +6696,10 @@ export class Editor {
         // No string to set (the local CV text pass finds WHERE text is, not what it says): lift the
         // original pixels as an image layer instead of inventing a placeholder "Text" layer. On a
         // flat panel the background is knocked out so only the lettering moves with the layer.
-        if (cropData && info.uniform && info.bg) { knockoutBackground(cropData, info.bg); crop.getContext('2d').putImageData(cropData, 0, 0); }
+        // Only a truly flat one: on a soft photo/gradient `uniform` still passes, but the rebuilt
+        // fill under a knocked-out crop never matches it and shows through as a box — kept
+        // opaque, the crop covers its own hole exactly.
+        if (cropData && info.uniform && info.spread < 8 && info.bg) { knockoutBackground(cropData, info.bg); crop.getContext('2d').putImageData(cropData, 0, 0); }
         const img = new this.fabric.Image(crop, { left: hx0, top: hy0, originX: 'left', originY: 'top', scaleX: (hx1 - hx0) / crop.width, scaleY: (hy1 - hy0) / crop.height });
         img.set({ id: uid(), role, regionType: rg.type, name: 'Text' });
         fc.add(img);
@@ -6770,6 +6869,60 @@ export class Editor {
     } catch (e) { /* unreadable — keep the crop as is */ }
   }
 
+  /* Re-masks a lifted image region (`b` from _buildRegionLayer) to exactly the pixels the
+     background rebuild erased for it (`hole`: W×H 0/1, the `_hole` of _rebuildBackground's
+     result). The GrabCut polygon is only a seed — the rebuild also chases leftover object pixels
+     past it (a bottle cap or rim the cutout missed). Those pixels were removed from the
+     Background, so unless they move INTO the layer they vanish from the design. Kept: the
+     layer's own polygon, plus erased pixels connected to it that don't belong to another
+     region's hole (`others`: polys). The layer's own crop is kept where it covers (a badge's
+     text was already erased from it). No-op for text layers or when nothing could be read. */
+  _fitLayerToHole(b, src, hole, others = []) {
+    const layer = b && b.layer;
+    if (!hole || !layer || layer.type !== 'image' || layer.regionType === 'text' || !b.holePoly) return;
+    try {
+      const W = this.W, H = this.H, g = (b.holeGrow || 0) + 4;
+      const lw = layer.getScaledWidth(), lh = layer.getScaledHeight();
+      const x0 = Math.max(0, Math.floor(layer.left - g)), y0 = Math.max(0, Math.floor(layer.top - g));
+      const x1 = Math.min(W, Math.ceil(layer.left + lw + g)), y1 = Math.min(H, Math.ceil(layer.top + lh + g));
+      const w = x1 - x0, h = y1 - y0;
+      if (w < 2 || h < 2) return;
+      const polyMask = (polys) => {
+        const m = document.createElement('canvas'); m.width = w; m.height = h;
+        const mc = m.getContext('2d'); mc.fillStyle = '#fff';
+        for (const p of polys) { if (!p || p.length < 3) continue; mc.beginPath(); p.forEach((q, i) => (i ? mc.lineTo : mc.moveTo).call(mc, q.x - x0, q.y - y0)); mc.closePath(); mc.fill(); }
+        const d = mc.getImageData(0, 0, w, h).data, out = new Uint8Array(w * h);
+        for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 0 ? 1 : 0;
+        return out;
+      };
+      const own = polyMask([b.holePoly]), other = polyMask(others.filter(p => p !== b.holePoly));
+      // keep = own polygon ∪ erased pixels reachable from it without entering another region
+      const keep = own.slice(), stack = [];
+      for (let i = 0; i < keep.length; i++) if (keep[i]) stack.push(i);
+      while (stack.length) {
+        const i = stack.pop(), px = i % w, py = (i - px) / w;
+        for (const j of [px > 0 ? i - 1 : -1, px < w - 1 ? i + 1 : -1, py > 0 ? i - w : -1, py < h - 1 ? i + w : -1]) {
+          if (j < 0 || keep[j] || other[j]) continue;
+          const sx = x0 + j % w, sy = y0 + ((j / w) | 0);
+          if (hole[sy * W + sx]) { keep[j] = 1; stack.push(j); }
+        }
+      }
+      const c = this._cropSource(src, x0, y0, w, h, W, H), kx = c.width / w, ky = c.height / h;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(layer._element, (layer.left - x0) * kx, (layer.top - y0) * ky, lw * kx, lh * ky);
+      const m = document.createElement('canvas'); m.width = w; m.height = h;
+      const mi = m.getContext('2d').createImageData(w, h);
+      for (let i = 0; i < keep.length; i++) mi.data[i * 4 + 3] = keep[i] ? 255 : 0;
+      m.getContext('2d').putImageData(mi, 0, 0);
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.drawImage(m, 0, 0, c.width, c.height);
+      ctx.globalCompositeOperation = 'source-over';
+      layer.setElement(c);
+      layer.set({ left: x0, top: y0, scaleX: 1 / kx, scaleY: 1 / ky, clipPath: null });
+      layer.setCoords();
+    } catch (e) { /* unreadable pixels — keep the polygon-clipped layer */ }
+  }
+
   /* Crops scene-px rect (x, y, w, h) out of a loaded source image/canvas at the source's own
      resolution (the flattened export is W×H today, but nothing here assumes it). */
   _cropSource(src, x, y, w, h, W = this.W, H = this.H) {
@@ -6820,6 +6973,7 @@ export class Editor {
       const img = ctx.getImageData(0, 0, W, H);
       finalHole = fillHoles(img, hole, grow, holes.flatMap(h => (h && h.ink) || []));
       ctx.putImageData(img, 0, 0);
+      c._hole = finalHole;   // what was actually erased — _fitLayerToHole moves it into the layers
     } catch (e) {
       ctx.globalCompositeOperation = 'destination-out';
       ctx.drawImage(m, 0, 0);
@@ -6922,8 +7076,10 @@ export class Editor {
     const built = regions.map((rg, i) => builtBy.get(i)).filter(Boolean);
     built.forEach(b => { if (b.layer.regionType === 'text') this.fc.bringToFront(b.layer); });
     const holes = built.filter(b => b.holePoly).map(b => ({ poly: b.holePoly, grow: b.holeGrow, ink: b.holeInk }));
-    const bgSrc = holes.length ? (await this._rebuildBackground(src, holes, bgMode)).toDataURL('image/png') : flat;
+    const bgCanvas = holes.length ? await this._rebuildBackground(src, holes, bgMode) : null;
     if (this._destroyed) return { status: 'error', reason: 'destroyed' };
+    if (bgCanvas) built.forEach(b => this._fitLayerToHole(b, src, bgCanvas._hole, holes.map(h => h.poly)));
+    const bgSrc = bgCanvas ? bgCanvas.toDataURL('image/png') : flat;
     stale.forEach(o => this.fc.remove(o));
     const bg = await addImageLayer(this.fabric, this.fc, bgSrc, { W: this.W, H: this.H, name: 'Background', role: 'bg', fit: 'cover' });
     if (this._destroyed) return { status: 'error', reason: 'destroyed' };
@@ -6964,6 +7120,7 @@ export class Editor {
     if (target && target.visible !== false) {
       const punched = await this._rebuildBackground(this._renderLayerAlone(target), [{ poly: holePoly, grow: holeGrow, ink: holeInk }], bgMode);
       if (this._destroyed) return { status: 'error', reason: 'destroyed' };
+      this._fitLayerToHole(built, src, punched._hole);
       const idx = this.fc.getObjects().indexOf(target);
       const bg = await addImageLayer(this.fabric, this.fc, punched.toDataURL('image/png'), { W: this.W, H: this.H, name: 'Background', role: 'bg', fit: 'cover' });
       if (this._destroyed) return { status: 'error', reason: 'destroyed' };

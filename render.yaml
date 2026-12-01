@@ -1,0 +1,25 @@
+# Render Blueprint for the whole site — one service, one address:
+#   /            Canvasmith editor
+#   /index.html  Caption studio      /edit  Video editor      /api/...  CapStudio API
+# Set up once with New > Blueprint on this repo (the Groq key it asks for is optional — visitors can
+# add their own with the Groq key button), and every push to
+# main redeploys automatically.
+# Sign-in is off (AUTH_DISABLED=1): anyone with the address can use the site. To require Google
+# sign-in, delete AUTH_DISABLED and add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the service's
+# Environment settings (redirect URI: https://<service>.onrender.com/auth/callback).
+services:
+  - type: web
+    name: canvasmith
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: GROQ_API_KEY   # optional: without it, visitors add their own key (CapStudio's Groq key button)
+        sync: false
+      - key: AUTH_DISABLED
+        value: "1"
+      - key: SESSION_SECRET
+        generateValue: true

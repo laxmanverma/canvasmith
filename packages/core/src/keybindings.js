@@ -138,11 +138,10 @@ export function installKeybindings(editor, target = (typeof document !== 'undefi
       return;
     }
 
-    // Duplicate active layer — ⌘D/Ctrl+D.
+    // Duplicate the selection — one layer or several — ⌘D/Ctrl+D.
     if (mod && key === 'd') {
       e.preventDefault();   // even with nothing selected — otherwise Chrome opens "Bookmark this page"
-      const layer = editor.layers().find(l => l.active);
-      if (layer) editor.duplicateLayer(layer.id);
+      if (editor.fc.getActiveObject()) editor.duplicateSelection();
       return;
     }
 

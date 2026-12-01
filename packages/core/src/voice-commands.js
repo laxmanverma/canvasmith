@@ -450,15 +450,8 @@ cmd('distribute', {
   doc: 'space 3+ selected layers evenly, horizontally or vertically', args: { axis: E('horizontal', 'vertical') },
   say: [[/^(?:distribute|space|spread)(?: them| these| the layers| layers| objects)?(?: evenly)?(?: (horizontally|vertically|across|down))?(?: evenly)?$/, (m) => ({ axis: m[1] === 'vertically' || m[1] === 'down' ? 'vertical' : 'horizontal' })]], ex: ['distribute horizontally', 'space them evenly vertically'],
   run: (ed, a) => {
-    const sel = ed.fc.getActiveObject();
-    if (!sel || sel.type !== 'activeSelection' || sel.getObjects().length < 3) throw new Error('Select three or more layers to distribute');
-    const h = a.axis === 'horizontal', objs = sel.getObjects().map(o => { o.setCoords(); return { o, b: o.getBoundingRect(true) }; }).sort((p, q) => h ? p.b.left - q.b.left : p.b.top - q.b.top);
-    const size = (x) => h ? x.b.width : x.b.height, pos = (x) => h ? x.b.left : x.b.top;
-    const last = objs[objs.length - 1], span = pos(last) + size(last) - pos(objs[0]);
-    const gap = (span - objs.reduce((t, x) => t + size(x), 0)) / (objs.length - 1);
-    let cur = pos(objs[0]);
-    objs.forEach((x) => { const d = cur - pos(x); if (h) x.o.left = (x.o.left || 0) + d; else x.o.top = (x.o.top || 0) + d; x.o.setCoords(); cur += size(x) + gap; });
-    sel.addWithUpdate && sel.addWithUpdate(); ed.fc.renderAll(); ed.commit('distribute'); return `Distributed ${a.axis}ly`;
+    if (!ed.distributeSelection(a.axis)) throw new Error('Select three or more layers to distribute');
+    return `Distributed ${a.axis}ly`;
   },
 });
 cmd('addSticker', {
