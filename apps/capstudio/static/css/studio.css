@@ -620,7 +620,7 @@ details.more > .more-body { display: grid; gap: 12px; margin-top: 12px; }
 .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; margin: 0 -16px; padding-inline: 16px; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line-2); background: transparent; color: var(--text-2); font-size: 12px; font-weight: 600; transition: all .15s; }
-.chip:hover { color: var(--text); border-color: rgba(255, 255, 255, .22); }
+.chip:hover { color: var(--text); border-color: var(--text-3); }
 .chip[aria-pressed="true"] { background: var(--text); color: var(--bg-0); border-color: var(--text); }
 .tpl-group { display: grid; gap: 8px; }
 .tpl-group h4 { margin: 4px 0 0; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
@@ -1166,3 +1166,13 @@ html[data-theme="light"] .welcome::before {
 .aikey-actions .grow { flex: 1; }
 .aikey-note { font-size: 11.5px; color: var(--text-3); }
 html[data-theme="light"] .aikey-pop { box-shadow: 0 24px 60px -16px rgba(40, 34, 22, .3); }
+/* style picker: readable on light */
+html[data-theme="light"] .tpl-bar { box-shadow: 0 10px 12px -10px rgba(40, 34, 22, .25); }
+html[data-theme="light"] .chip { color: var(--text-2); border-color: var(--line-2); }
+html[data-theme="light"] .chip-badged { color: var(--brand); border-color: var(--accent-line); background: var(--accent-soft); }
+html[data-theme="light"] .tpl-tune > span { color: var(--text-2); }
+html[data-theme="light"] .chip[aria-pressed="true"] { background: var(--text); color: #ffffff; border-color: var(--text); }
+html[data-theme="light"] .chip-badged[aria-pressed="true"] { background: var(--brand); color: #ffffff; border-color: var(--brand); }
+html[data-theme="light"] .tpl[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--text), 0 0 0 5px rgba(30, 26, 18, .08); }
+/* the wordmark is drawn white for the dark theme */
+html[data-theme="light"] .logo .word, html[data-theme="light"] .logo .by { fill: #1c1913; }

@@ -5807,16 +5807,20 @@ new MutationObserver(muts => {
 <script>
 /* App menu on the logo: Editor (this page), Video editor (CapStudio /edit), Caption studio (CapStudio
    /index.html). CapStudio's address: ?capstudio=<url>; else this site itself when it answers /api/health
-   (the single deployment, deploy/site_app.py); else http://localhost:8000/ (npm run dev). Each CapStudio
+   (npm run dev and the deployed site, both deploy/site_app.py); else the address in apps/demo/capstudio.json (a static host such as Netlify, see scripts/netlify-build.mjs); else http://localhost:8000/ (npm run capstudio on its own). Each CapStudio
    page gets its own frame, created the first time it's opened and kept, so switching keeps work in both.
    The chosen app is kept in the URL hash (#video / #captions; old #capstudio = captions). */
 (() => {
   const param = new URLSearchParams(location.search).get('capstudio');
   let baseP = null;
+  // A static host (Netlify) can't run CapStudio's server, so its build writes capstudio.json with the address
+  // of CapStudio running elsewhere (scripts/netlify-build.mjs); absent on the all-in-one server and locally.
+  const configured = () => fetch('/apps/demo/capstudio.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
+    .then(j => (j && typeof j.url === 'string' && j.url ? j.url : null)).catch(() => null);
   const findBase = () => baseP || (baseP = param ? Promise.resolve(param)
-    : fetch('/api/health', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
+    : configured().then(u => u || fetch('/api/health', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
       .then(j => (j && 'engine' in j ? location.origin + '/' : 'http://localhost:8000/'))
-      .catch(() => 'http://localhost:8000/'));
+      .catch(() => 'http://localhost:8000/')));
   // ?embed=1: CapStudio hides its own logo and Captions | Editor switch — this menu does that job.
   // &theme=: CapStudio follows this editor's light/dark mode — on load here, then live on each toggle (below).
   const mode = () => document.documentElement.dataset.mode === 'light' ? 'light' : 'dark';

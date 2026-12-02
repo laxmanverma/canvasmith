@@ -27,13 +27,12 @@ def test_glossary_fixes_case_only():
 def test_glossary_goes_into_the_prompt(monkeypatch):
     seen = {}
 
-    def fake_local(audio, duration, code, prompt, vocab, progress):
-        seen["prompt"], seen["vocab"] = prompt, vocab
+    def fake_hosted(engine, audio, duration, code, prompt, progress):
+        seen["prompt"] = prompt
         return {"language": "hi", "words": [{"text": "shiprocket", "start": 0, "end": 0.5}]}
-    monkeypatch.setattr(transcribe, "ENGINE", "local")
-    monkeypatch.setattr(transcribe, "_local", fake_local)
+    monkeypatch.setattr(transcribe, "_hosted", fake_hosted)
     out = transcribe.transcribe("x.wav", 1, "hinglish", "Anmol", lambda p: None, glossary=["Fastrr", "Shiprocket", "anmol"])
-    assert seen["vocab"] == ["Anmol", "Fastrr", "Shiprocket"]  # editor's names first, no duplicates
+    # the editor's names first, no duplicates
     assert "Anmol, Fastrr, Shiprocket." in seen["prompt"]
     assert out["words"][0]["text"] == "Shiprocket"
 

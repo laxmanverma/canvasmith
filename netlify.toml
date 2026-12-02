@@ -1,15 +1,26 @@
-# Netlify: serve the repo as-is (the demo runs straight off source ES modules — no build step).
+# Netlify: the editor as a static site. `node scripts/netlify-build.mjs` assembles just what the browser
+# needs into netlify-dist (not the whole repo — CapStudio's server code, tests and tooling stay out).
+#
+# CapStudio (Video editor, Caption studio) is a Python server and can't run on Netlify, so the editor opens
+# it from wherever it runs — the Render service (render.yaml). Set its address in CAPSTUDIO_URL below (or in
+# Netlify's Site settings > Environment variables, which override this): it must be https.
+# Note: the address below is the older CapStudio service; once the new "canvasmith" Render service is up,
+# point CAPSTUDIO_URL at it to get the embedded look (hidden header, light theme, Groq key button, etc.).
 [build]
-  publish = "."
-  command = "echo 'no build needed — the demo imports packages/core/src directly'"
+  command = "node scripts/netlify-build.mjs"
+  publish = "netlify-dist"
 
-# the demo IS the site
+[build.environment]
+  CAPSTUDIO_URL = "https://caption-studio-ujgd.onrender.com"
+  NODE_VERSION = "20"
+
+# the editor IS the site
 [[redirects]]
   from = "/"
   to = "/apps/demo/index.html"
   status = 200
 
-# ES modules need correct MIME (Netlify default is fine, but pin it) + long-cache the docs assets
+# the editor's modules are fetched by ES-module imports
 [[headers]]
   for = "/packages/*"
   [headers.values]

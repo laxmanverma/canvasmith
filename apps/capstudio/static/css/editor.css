@@ -122,7 +122,10 @@ input.es-swatch.custom::-moz-color-swatch { opacity: 0; }
 kbd { display: inline-block; min-width: 22px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line-2); border-bottom-width: 2px; background: var(--bg-2); color: var(--text); font: 600 11px var(--mono); text-align: center; }
 
 /* ------------------------------------------------------------ workspace */
-.ed-app { display: grid; grid-template-rows: 52px minmax(0, 1fr) 10px var(--tl-h, 300px); background: var(--bg-0); }
+.ed-app { display: grid; grid-template-rows: 52px minmax(240px, 1fr) 10px minmax(120px, var(--tl-h, clamp(170px, 32vh, 300px))); background: var(--bg-0); }
+/* The timeline's default height follows the window (a fixed 300px left the library, preview and settings
+   about 220px tall in a short window, so most of Animate, Effects… sat out of sight), and the workspace
+   above keeps at least 240px. */
 .ed-app.dropping::after { content: 'Drop to add to the project'; position: fixed; inset: 10px; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: var(--r-xl); background: rgba(96, 55, 215, .12); font: 700 22px var(--font-display); pointer-events: none; z-index: 50; }
 .ed-top { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--bg-1); min-width: 0; }
 .ed-sep { width: 1px; height: 22px; background: var(--line-2); margin: 0 4px; flex: none; }
@@ -469,3 +472,12 @@ html[data-theme="light"] .ctx-menu { background: var(--bg-1); box-shadow: 0 18px
 html[data-theme="light"] .ctx-menu > button:hover, html[data-theme="light"] .ctx-menu > button:focus-visible { color: #ffffff; }
 html[data-theme="light"] .et-head.audio b { color: #15803d; }
 html[data-theme="light"] .et-clip.selected { border-color: var(--text); box-shadow: 0 0 0 1.5px var(--text), 0 4px 14px rgba(40, 34, 22, .3); }
+
+/* The side panels scroll; keep their scrollbar visible (a thin one), so a list that continues below is evident
+   — macOS hides overlay scrollbars until you scroll, which made the rest of Animate/Effects easy to miss. */
+.lib-body, .lib-tabs, .ed-ins { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.lib-body::-webkit-scrollbar, .lib-tabs::-webkit-scrollbar, .ed-ins::-webkit-scrollbar { width: 8px; }
+.lib-body::-webkit-scrollbar-thumb, .lib-tabs::-webkit-scrollbar-thumb, .ed-ins::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 8px; }
+.lib-tabs::-webkit-scrollbar { width: 5px; }
+.lib-jump { display: flex; gap: 6px; flex-wrap: wrap; position: sticky; top: -12px; z-index: 2; margin: -12px -12px 0; padding: 12px 12px 8px; background: var(--bg-1); }
+.lib-jump .chip { height: 26px; padding: 0 10px; font-size: 11.5px; }
