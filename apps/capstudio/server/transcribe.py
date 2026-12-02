@@ -30,6 +30,19 @@ from .spelling import convert_word
 log = logging.getLogger("captions.transcribe")
 
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "large-v3")
+# The on-server speech model lives in the repo (models/, fetched by scripts/fetch_model.py — see
+# run.sh), not in the machine's own cache (~/.cache/huggingface), so a fresh clone carries no hidden
+# dependency on what happens to be installed on the computer it runs on.
+MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
+
+
+def model_location(name: str = WHISPER_MODEL) -> tuple[str, dict]:
+    """What to pass to WhisperModel: the model folder in the repo when it's been fetched, otherwise the
+    model's name with any download still landing inside the repo's models/ folder."""
+    folder = MODELS_DIR / f"faster-whisper-{name}"
+    if (folder / "model.bin").is_file():
+        return str(folder), {}
+    return name, {"download_root": str(MODELS_DIR / "hub")}
 HOSTED = {
     # engine: (API base URL, model, API key variable)
     "groq": (os.environ.get("GROQ_API_BASE", "https://api.groq.com/openai/v1"), "whisper-large-v3",
@@ -228,8 +241,9 @@ def _get_model():
                 device, compute = "cpu", "int8"
             log.info("loading whisper model %s on %s (%s)", WHISPER_MODEL, device, compute)
             _device = device
-            _model = WhisperModel(WHISPER_MODEL, device=device, compute_type=compute,
-                                  cpu_threads=os.cpu_count() or 4)
+            where, extra = model_location()
+            _model = WhisperModel(where, device=device, compute_type=compute,
+                                  cpu_threads=os.cpu_count() or 4, **extra)
         return _model
 
 

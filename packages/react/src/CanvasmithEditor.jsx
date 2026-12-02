@@ -1768,10 +1768,11 @@ function HslMixer({ hsl, onChange, onCommit }) {
 export function CanvasmithEditor({ fabric, width = 1080, height = 1080, image = null, ai = 'gemini', theme = {}, mode, bridge = true, autosave = true, openCvUrl, capstudio, onReady, onExport }) {
   const canvasRef = useRef(null);
   const stageRef = useRef(null);
-  /* App menu on the logo: off unless the host passes capstudio (true = http://localhost:8000/, or a URL).
+  /* App menu on the logo: off unless the host passes capstudio (true = this same address — the whole app is
+     served from one port, see deploy/site_app.py — or a URL for a CapStudio running elsewhere).
      Video editor = CapStudio's /edit page, Caption studio = its / page; each gets its own frame, created
      the first time it's opened and kept, so switching keeps work in both. Hash: #video / #captions. */
-  const capUrl = capstudio ? (typeof capstudio === 'string' ? capstudio : 'http://localhost:8000/') : null;
+  const capUrl = capstudio ? (typeof capstudio === 'string' ? capstudio : (typeof location !== 'undefined' ? location.origin + '/' : null)) : null;
   // ?embed=1: CapStudio hides its own logo and Captions | Editor switch — this menu does that job.
   const capPages = useMemo(() => {
     if (!capUrl) return {};

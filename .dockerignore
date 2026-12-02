@@ -10,3 +10,4 @@ test
 plugins
 _*.mjs
 _*.html
+**/models

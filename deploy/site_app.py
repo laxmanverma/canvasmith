@@ -1,6 +1,7 @@
 """One server for the whole site, so a single deployment serves everything from one address:
 
     /                 the Canvasmith editor (apps/demo, which imports packages/core/src directly)
+                      (in development also /apps/demo/react.html, which needs packages/react/dist)
     /index.html       Caption studio  (CapStudio's captions page)
     /edit             Video editor    (CapStudio's editor page)
     /api/...          CapStudio's API
@@ -30,6 +31,17 @@ mimetypes.add_type("application/wasm", ".wasm")
 SITE = pathlib.Path(os.environ.get("CANVASMITH_DIR") or pathlib.Path(__file__).resolve().parent / "site")
 
 
+class RevalidatingStatic(StaticFiles):
+    """Static files the browser may keep but must re-check each time (a 304 when unchanged): an edited
+    editor file shows on the next reload in development, and a new release replaces the old one at once.
+    Without a Cache-Control header, browsers reuse such files for a while without asking."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 async def editor(request):
     return FileResponse(SITE / "apps/demo/index.html", headers={"Cache-Control": "no-cache"})
 
@@ -40,7 +52,11 @@ async def editor(request):
 app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", None) != "/"]
 app.router.routes[0:0] = [
     Route("/", editor, methods=["GET"]),
-    Mount("/apps/demo", StaticFiles(directory=SITE / "apps/demo", html=True)),
-    Mount("/packages/core", StaticFiles(directory=SITE / "packages/core")),
-    Mount("/docs", StaticFiles(directory=SITE / "docs", html=True)),
+    Mount("/apps/demo", RevalidatingStatic(directory=SITE / "apps/demo", html=True)),
+    Mount("/packages/core", RevalidatingStatic(directory=SITE / "packages/core")),
+    Mount("/docs", RevalidatingStatic(directory=SITE / "docs", html=True)),
 ]
+# The React demo page loads its built bundle (packages/react/dist). Only in development: the image
+# doesn't carry the React package, and the deployed site is the plain editor.
+if (SITE / "packages/react").is_dir():
+    app.router.routes.insert(4, Mount("/packages/react", RevalidatingStatic(directory=SITE / "packages/react")))
