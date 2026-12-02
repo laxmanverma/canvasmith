@@ -118,11 +118,6 @@ def test_downloaded_export_has_the_original_name(client, video):
     client.delete(f"/api/jobs/{job['id']}")
 
 
-def test_session_cookie_secure_on_spaces():
-    # On Hugging Face the SPACE_HOST variable is set and cookies must be Secure.
-    assert ("SPACE_HOST" in os.environ) == bool(os.environ.get("SPACE_HOST"))
-
-
 def test_app_files_have_versioned_addresses(client):
     """Each release loads its scripts from new addresses, so no browser can run an old
     cached script against a new page."""

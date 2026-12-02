@@ -13,8 +13,7 @@ ENV PATH=/opt/venv/bin:$PATH
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN grep -v '^faster-whisper' requirements.txt > /tmp/requirements.txt \
- && pip install --no-cache-dir -r /tmp/requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Fonts are committed (built by scripts/fetch_fonts.py), so the image uses
 # exactly the files the preview was tested with.
@@ -25,7 +24,6 @@ COPY panel panel
 
 ENV DATA_DIR=/tmp/caption-panel \
     ALLOWED_EMAIL_DOMAINS=pickrr.com,shiprocket.com \
-    LOCAL_FALLBACK=0 \
     LOW_POWER=1 \
     RENDER_CONCURRENCY=1 \
     MAX_UPLOAD_MB=1024

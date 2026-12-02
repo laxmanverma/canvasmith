@@ -1,16 +1,70 @@
+<div align="center">
+
 # Canvasmith
 
-**A Photoshop-grade image editor for the web — headless core + optional UI, built on [Fabric.js](http://fabricjs.com/) (MIT).**
+**Design images, edit video, and caption reels — three editors in one app, in your browser.**
 
-Use the complete tool with one `<script>`, or import the JS functions and build your own UI.
+Built on [Fabric.js](http://fabricjs.com/) (MIT) · headless core + optional UI · one port, one deployment
 
-**▶ Try it live: [canvasmith.netlify.app](https://canvasmith.netlify.app)** · **[Documentation](docs/index.html)** · **[Release notes](docs/release-notes.html)** — or open any image straight into it: `canvasmith.netlify.app/?image=<url>`
+**[Try it live](https://canvasmith.netlify.app)** · **[Documentation](docs/index.html)** · **[Release notes](docs/release-notes.html)**
 
-![A finished moodboard design tilting into 3D and unpacking into dozens of labelled layers — people, clothing, vehicles, maps, symbols — as the camera travels up through the stack](docs/hero.gif)
+</div>
+
+![A finished moodboard design tilting into 3D and unpacking into dozens of labelled layers](docs/hero.gif)
 
 <sup>↑ the idea Canvasmith is built around: everything on the board is a live, labelled, editable layer.</sup>
 
-## The tools, shown working
+## Three editors, one app
+
+| | Editor | For |
+|---|---|---|
+| 🖼 | **[Image editor](#-image-editor)** | Posts, ads, thumbnails, retouching — layers, selections, brushes, AI |
+| 🎬 | **[Video editor](#-video-editor)** | Reels and promos — multi-track timeline, text, shapes, keyframes, export |
+| 💬 | **[Caption studio](#-caption-studio)** | Upload a video, get word-timed captions in 54 styles, Hindi and other Indian languages included |
+
+Open the **logo menu** in the top-left of the image editor to switch between them. They share one theme (light by default, dark one click away) and run from the same address.
+
+### 🖼 Image editor
+
+![Canvasmith image editor: layers on the left, canvas in the middle, properties on the right](docs/readme/image-editor.png)
+
+- **Layers** — groups, blend modes, opacity, lock, drag to reorder; every object stays live and editable
+- **Selections** — marquee, lasso, magic wand, *select object* (GrabCut); fill, gradient and feather inside any selection
+- **Paint and retouch** — brush, pencil, eraser, clone, heal, dodge/burn, sponge, red-eye
+- **Vector and text** — Figma-style pen tool, shapes, boolean ops, borders and dashes, rich text, a font and icon browser
+- **Photo adjustments** — tone, colour, geometry, shadows; non-destructive adjustment layers
+- **AI** — remove background (offline), convert a flat image to editable layers, magic edit, generate; bring your own provider
+- **Everything else** — frames, multiple canvases, canvas alignment and distribute, voice control, autosave, `.canvasmith` project files, PNG/JPG/WebP export
+
+### 🎬 Video editor
+
+![Capstudio video editor: media and tools on the left, preview in the middle, a multi-track timeline below](docs/readme/video-editor.png)
+
+- **Start fast** — pick a canvas (9:16, 4:5, 1:1, 16:9, 4K, cinematic or custom), then a template: scroll-stopper, product launch, quote card, sale promo, top-3 list, talking head
+- **Timeline** — add as many video and audio tracks as you need; split, snap, ripple, zoom, keyboard shortcuts
+- **Layers** — video, images, text, shapes; transitions, effects and animation presets
+- **Keyframes** — animate position, scale, rotation and opacity
+- **Captions inside the editor** — one click from the same word-timed engine
+- **Private** — projects and media stay in your browser until you export
+
+### 💬 Caption studio
+
+![Capstudio caption studio: upload a video and get word-timed captions styled for reels](docs/readme/caption-studio.png)
+
+- **Word-level timing** in English and Indian languages (Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam)
+- **54 caption styles** — kinetic typography, trending looks and brand kits, with fine-tuning for text, effects, motion and layout
+- **Script convert** — write Hindi in Devanagari or romanised English
+- **Safe zones** for Instagram Reels, and export at the quality you uploaded
+- **Adobe panel** — caption inside Premiere Pro and After Effects
+- Powered by Groq: set `GROQ_API_KEY` on the server, or each visitor adds their own free key with the **Groq key** button (kept in their browser, never stored on the server)
+
+### Made with Canvasmith
+
+| Field notes, a 1800×1200 collage | An Instagram story, 1080×1920 |
+|---|---|
+| <img src="docs/gallery/field-notes.jpg" alt="Field Notes — a collage of polaroid-style photos on lined paper" width="560"> | <img src="docs/gallery/flat10-story.jpg" alt="An Instagram story designed in Canvasmith" width="200"> |
+
+## Image tools, shown working
 
 | | |
 |---|---|
@@ -88,7 +142,7 @@ npm run dev         # the WHOLE app on one port: http://localhost:8901/  (editor
 npm run demo        # the editor alone, static (no CapStudio): http://localhost:8901/apps/demo/index.html
 ```
 
-`npm run dev` runs the same server as the deployed site (`deploy/site_app.py`), so local and live behave alike. The first run installs CapStudio's Python packages (needs Python 3 and ffmpeg) and downloads its on-server speech model into `apps/capstudio/models/` (one time, about 3 GB, kept inside the repo folder and out of git — never in the machine's own cache); after that it starts in seconds. With a `GROQ_API_KEY` set, or `SKIP_MODEL=1`, the model isn't downloaded and captions run on Groq. Pick another port with `PORT=9000 npm run dev`. CapStudio alone (its own app on :8000): `npm run capstudio`.
+`npm run dev` runs the same server as the deployed site (`deploy/site_app.py`), so local and live behave alike. The first run installs CapStudio's few Python packages (about 60 MB; needs Python 3 and ffmpeg) and starts in seconds. There is no speech model to download: captions are made by Groq, with a `GROQ_API_KEY` on the server or each visitor's own key via the Groq key button — nothing from Hugging Face and nothing cached on your machine. Pick another port with `PORT=9000 npm run dev`. CapStudio alone (its own app on :8000): `npm run capstudio`.
 
 ## Deploy
 

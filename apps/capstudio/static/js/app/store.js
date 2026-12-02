@@ -10,7 +10,7 @@ export const state = {
   project: null,        // { kind: 'upload', job, info, name, file?, src }
   phase: 'empty',       // empty | uploading | generating | editing
   progress: { upload: 0, transcribe: 0, message: '' },
-  transcript: null,     // { language, requested, spaced, engine, fallback, words }
+  transcript: null,     // { language, requested, spaced, engine, words }
   captions: [],
   style: { ...DEFAULT_STYLE },
   templateId: null,

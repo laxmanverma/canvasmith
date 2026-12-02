@@ -124,11 +124,16 @@ export function mountLibrary(root, { captionsPanel }) {
     const tiles = (list, key, skip = 'none') => h('div', { class: 'lib-grid tiles small' }, Object.entries(list).filter(([k]) => k !== skip).map(([id, label]) =>
       h('button', { type: 'button', class: 'lib-tile anim', onclick: () => { const n = animateSelection({ [key]: id }); if (n) toast(`${label} on ${n} clip${n > 1 ? 's' : ''}.`, 'ok', 1400); } },
         h('i', { class: `lib-anim a-${key}-${id}` }, h('b')), h('small', {}, label.replace(/ \(.*\)/, '')))));
+    // Three long lists in a panel that may be short: jump buttons, so none of them is out of sight
+    const heads = ['In', 'Out', 'While on screen'].map((t) => h('h4', { class: 'lib-h' }, t));
+    const jump = h('div', { class: 'lib-jump', role: 'group', 'aria-label': 'Jump to' }, heads.map((hd) => h('button', { type: 'button', class: 'chip',
+      onclick: () => hd.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }, hd.textContent)));
     return [
       h('p', { class: 'hint' }, 'Select clips on the timeline, then pick how they come in, go out, and move while on screen. Hover to preview.'),
-      h('h4', { class: 'lib-h' }, 'In'), tiles(ANIMS_IN, 'in'),
-      h('h4', { class: 'lib-h' }, 'Out'), tiles(ANIMS_IN, 'out'),
-      h('h4', { class: 'lib-h' }, 'While on screen'), tiles(ANIMS_LOOP, 'loop'),
+      jump,
+      heads[0], tiles(ANIMS_IN, 'in'),
+      heads[1], tiles(ANIMS_IN, 'out'),
+      heads[2], tiles(ANIMS_LOOP, 'loop'),
       h('button', { class: 'linkish', type: 'button', onclick: () => animateSelection({ in: 'none', out: 'none', loop: 'none' }) }, 'Remove animations from the selected clips'),
     ];
   }

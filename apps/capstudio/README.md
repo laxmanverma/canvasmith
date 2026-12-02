@@ -156,7 +156,7 @@ That one scene is drawn three ways: as SVG for the live preview, on a canvas for
 Set `AUTH_DISABLED=1` to skip Google sign-in while developing.
 
 **Live site:** https://caption-studio-ujgd.onrender.com on Render's free plan, set up from `render.yaml`. One-click setup: [Deploy to Render](https://render.com/deploy?repo=https://github.com/anmolpickrr/capstudio). After the tests pass on `main`, the Tests workflow triggers Render's deploy hook (GitHub secret `RENDER_DEPLOY_HOOK`). `/api/health` shows the live commit as `version`.
-- Captions come from Groq's hosted Whisper large-v3 (free tier). There's no on-server backup model: it doesn't fit in the free plan's memory. Render asks for `GROQ_API_KEY` during setup.
+- Captions come from Groq's hosted Whisper large-v3 (free tier); there's no speech model on the server. `GROQ_API_KEY` is optional: without it, each visitor adds their own key with the Groq key button.
 - Sign-in is off (`AUTH_DISABLED=1` in `render.yaml`), so anyone with the address can use the site. To require Google sign-in (limited to @pickrr.com and @shiprocket.com), remove `AUTH_DISABLED` and set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in Render. Google's redirect URI is `https://<service>.onrender.com/auth/callback`.
 - GitHub Pages only serves the files, so a copy opened there links to the live site (`LIVE_SITE` in `static/js/app/main.js`); the root `index.html` shows the live site in a full-window frame, so https://anmolpickrr.github.io/capstudio is a working address too (this needs sign-in off: with Google sign-in, use the onrender.com address).
 - The free machine has 512 MB of memory and 0.1 CPU, so the image sets `LOW_POWER=1`:
@@ -165,26 +165,23 @@ Set `AUTH_DISABLED=1` to skip Google sign-in while developing.
   - burned-in exports are limited to 1080p (subtitle tracks and caption files work at any size).
 - Exports made in the browser don't use the server at all. When the server has to export (other browsers, ProRes), a 30-second reel takes a few minutes. Render's free plan puts a site to sleep after 15 idle minutes, so the server requests its own address every 9 minutes and stays awake (`KEEP_AWAKE=0` turns this off; one service running all month uses about 744 of the 750 free hours). The github.io address shows a loading screen with the logo while the app loads behind it.
 - `/api/health` shows the engine status.
-- The page loads its scripts and styles from `/v/<fingerprint>/` (a hash of the app's files, worked out when the server starts), cached for good at that address. Each release changes the fingerprint, so browsers always get the new files together and can't mix an old cached script with a new page.
-
-A Hugging Face Space (`deploy/huggingface/`) is also supported, but Docker Spaces now need a paid Hugging Face plan; run the "Deploy to Hugging Face" workflow by hand to use one.
+- The page loads its scripts and styles from `/v/<fingerprint>/` (a hash of the app's files, re-worked out whenever one changes), cached for good at that address. Each release changes the fingerprint, so browsers always get the new files together and can't mix an old cached script with a new page.
 
 **Docker on your own server:**
 
 ```bash
-docker build -t caption-studio .
-docker run --gpus all -p 8000:8000 caption-studio
+docker build -f deploy/render/Dockerfile -t caption-studio .
+docker run -p 8000:8000 -e GROQ_API_KEY=… caption-studio
 ```
 
-The build uses the GPU by default; add `--build-arg GPU=0` to build for CPU only.
+There is no speech model on the server (nothing to download, no GPU needed): captions are made by Groq. Without `GROQ_API_KEY`, each visitor adds their own free key with the Groq key button.
 
 ### Configuration
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TRANSCRIBE_ENGINE` | `groq` if `GROQ_API_KEY` is set, else `local` | `groq`, `openai`, or `local` (faster-whisper on this server; audio never leaves it). |
-| `LOCAL_FALLBACK` | `1` | With a hosted engine, use the on-server model when the service is busy or unreachable. |
-| `WHISPER_MODEL` | `large-v3` | On-server model (`large-v3-turbo` on the Space). |
+| `GROQ_API_KEY` | — | Groq key for captions and the AI text tools. Optional: visitors can add their own with the Groq key button (it's sent with each request and never stored). |
+| `TRANSCRIBE_ENGINE` | `groq` | `groq` or `openai` (`OPENAI_API_KEY`). The speech-to-text is always a hosted service. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAIL_DOMAINS` | — | Google sign-in. |
 | `JOB_TTL_MIN` / `DOWNLOAD_GRACE_MIN` | `120` / `20` | Delete a job after this many minutes of inactivity, or this many minutes after its download. |
 | `MAX_UPLOAD_MB` | `4096` | Upload limit. |
@@ -227,6 +224,5 @@ static/js/templates/  default settings and the 54-style library (brand kit first
 static/js/app/     the interface: first page and showcase, studio, stage, timeline, panels, export
 fonts/             caption fonts (scripts/fetch_fonts.py)
 deploy/render/     Render image (render.yaml at the root)
-deploy/huggingface/  Space image and deploy script
 tests/             unit, end-to-end and parity tests
 ```

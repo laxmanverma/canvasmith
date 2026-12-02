@@ -9,8 +9,6 @@ from server import keys, main, script, transcribe
 @pytest.fixture
 def no_server_key(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    monkeypatch.setattr(transcribe, "ENGINE", "local")
-    monkeypatch.setattr(transcribe, "_ENGINE_CHOSEN", False)
 
 
 @pytest.fixture
@@ -20,10 +18,10 @@ def client(monkeypatch):
         yield c
 
 
-def test_a_visitors_key_switches_a_keyless_server_to_groq(no_server_key):
-    assert transcribe.pick_engine() == "local" and not script.available()
+def test_a_visitors_key_enables_captions_on_a_keyless_server(no_server_key):
+    assert not transcribe.has_key() and not script.available()
     with keys.scope("gsk_visitor"):
-        assert transcribe.pick_engine() == "groq" and script.available()
+        assert transcribe.has_key() and script.available()
         assert keys.get() == "gsk_visitor"
     assert keys.get() is None   # nothing leaks past the scope
 
@@ -35,17 +33,24 @@ def test_the_visitors_key_wins_over_the_servers(monkeypatch):
         assert keys.get() == "gsk_visitor"
 
 
-def test_a_pinned_engine_is_respected(no_server_key, monkeypatch):
-    monkeypatch.setattr(transcribe, "_ENGINE_CHOSEN", True)   # the operator set TRANSCRIBE_ENGINE=local
-    with keys.scope("gsk_visitor"):
-        assert transcribe.pick_engine() == "local"
-
-
 def test_config_reflects_the_visitors_key(no_server_key, client):
     plain = client.get("/api/config").json()
-    assert (plain["engine"], plain["scriptConvert"], plain["serverKey"]) == ("local", False, False)
+    assert (plain["engine"], plain["captionsReady"], plain["scriptConvert"], plain["serverKey"]) == ("groq", False, False, False)
     mine = client.get("/api/config", headers={"X-Groq-Key": "gsk_visitor"}).json()
-    assert (mine["engine"], mine["scriptConvert"], mine["model"]) == ("groq", True, "whisper-large-v3")
+    assert (mine["engine"], mine["captionsReady"], mine["scriptConvert"], mine["model"]) == ("groq", True, True, "whisper-large-v3")
+
+
+def test_starting_captions_without_a_key_says_how_to_add_one(no_server_key, client, tmp_path):
+    job = main.Job(id="j1", dir=tmp_path, name="x.mp4", source=tmp_path / "x.mp4")   # only the key check is exercised
+    job.info = {"acodec": "aac", "duration": 5}
+    main.jobs["j1"] = job
+    try:
+        r = client.post("/api/jobs/j1/transcribe", json={"language": "auto"})
+        assert r.status_code == 400 and "Groq key button" in r.json()["detail"], r.text
+        ok = client.post("/api/jobs/j1/transcribe", json={"language": "auto"}, headers={"X-Groq-Key": "gsk_visitor"})
+        assert ok.status_code == 200, ok.text   # queued (the worker then fails on the missing file; not what's tested)
+    finally:
+        main.jobs.pop("j1", None)
 
 
 def test_convert_sends_the_visitors_key_to_groq(no_server_key, client, monkeypatch):

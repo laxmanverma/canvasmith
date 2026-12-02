@@ -1,6 +1,6 @@
 """Google sign-in, limited to company email domains.
 
-Configuration (environment variables / Hugging Face Space secrets):
+Configuration (environment variables):
   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET  OAuth client from Google Cloud
   ALLOWED_EMAIL_DOMAINS                   e.g. "pickrr.com,shiprocket.com"
   ALLOWED_EMAILS                          optional extra individual addresses
@@ -65,8 +65,6 @@ def public_url(request: Request) -> str:
         return os.environ["PUBLIC_URL"].rstrip("/")
     if os.environ.get("RENDER_EXTERNAL_URL"):  # set by Render
         return os.environ["RENDER_EXTERNAL_URL"].rstrip("/")
-    if os.environ.get("SPACE_HOST"):  # set by Hugging Face Spaces
-        return f"https://{os.environ['SPACE_HOST']}"
     return str(request.base_url).rstrip("/")
 
 

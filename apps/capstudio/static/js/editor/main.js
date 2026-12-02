@@ -1,7 +1,6 @@
 // The Capstudio editor: a multi-track video editor in the browser. Start screen
 // (new project or a recent one), then the workspace: library, viewer, inspector
 // and timeline. Projects and their media are saved in this browser as you work.
-import { aiKeyButton } from '../app/aikey.js';
 import { api } from '../app/api.js';
 import { icon } from '../app/icons.js';
 import { $, fmtTime, h, toast } from '../app/ui.js';
@@ -25,7 +24,6 @@ const view = $('#editor');
 let player = null, library = null;
 let config = null;
 // the Groq key button (top bar): after a key is added or removed, re-read what the server can do with it
-const keyButton = () => aiKeyButton(config, async () => { config = await api('/api/config'); setConfig(config); });
 
 async function boot() {
   const [cfg, fonts] = await Promise.all([api('/api/config'), api('/api/fonts')]);
@@ -211,7 +209,6 @@ async function startScreen() {
       h('a', { class: 'brand es-brand', href: '/', 'aria-label': 'Capstudio home', html: LOGO }),
       appSwitch('editor', { captions: () => goTo('/') }),
       h('span', { class: 'grow' }),
-      keyButton(),
       h('button', { class: 'btn es-import', type: 'button', html: `${icon('upload')}<span>Import video</span>`, onclick: () => picker.click() }),
       picker),
     h('main', { class: 'es-wrap' },
@@ -314,7 +311,6 @@ function openWorkspace(p) {
     h('span', { class: 'ed-sep' }),
     h('div', { class: 'ed-title' }, name, saved),
     h('span', { class: 'grow' }),
-    keyButton(),
     undoBtn, redoBtn,
     h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': 'Keyboard shortcuts (?)', 'data-tip': 'Keyboard shortcuts (?)', 'data-tip-pos': 'below', html: icon('keyboard'), onclick: openShortcuts }),
     h('button', { class: 'btn brand', type: 'button', html: `${icon('export')}<span>Export</span>`, onclick: openExport }));
@@ -334,7 +330,8 @@ function openWorkspace(p) {
   // timeline height by dragging the bar above it
   resizer.addEventListener('pointerdown', (e) => {
     const y0 = e.clientY, h0 = tlEl.getBoundingClientRect().height;
-    const move = (ev) => { view.style.setProperty('--tl-h', `${Math.min(window.innerHeight * 0.7, Math.max(180, h0 - (ev.clientY - y0)))}px`); };
+    // the workspace above (library, preview, settings) keeps at least 260px: 52 top bar + 10 divider + that
+    const move = (ev) => { view.style.setProperty('--tl-h', `${Math.min(Math.max(150, window.innerHeight - 322), Math.max(150, h0 - (ev.clientY - y0)))}px`); };
     const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
     addEventListener('pointermove', move); addEventListener('pointerup', up);
   });

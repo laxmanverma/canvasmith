@@ -5,7 +5,7 @@
    only part that scrolls. Wide panels put the preview and the tools side by side. */
 
 /* the style search, categories and fine-tune links stay put while styles scroll (everywhere) */
-.tpl-bar { position: sticky; top: -4px; z-index: 2; display: grid; gap: 8px; padding: 6px 16px 10px; margin: -6px -16px 0; background: #0e0e0f; box-shadow: 0 10px 12px -10px rgba(0, 0, 0, .9); border-bottom: 1px solid var(--line); }
+.tpl-bar { position: sticky; top: -4px; z-index: 2; display: grid; gap: 8px; padding: 6px 16px 10px; margin: -6px -16px 0; background: var(--bg-1); box-shadow: 0 10px 12px -10px rgba(0, 0, 0, .9); border-bottom: 1px solid var(--line); }
 .tpl-tune { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .tpl-tune::-webkit-scrollbar { display: none; }
 .tpl-tune > span { font-size: 11.5px; color: var(--text-3); flex: none; }

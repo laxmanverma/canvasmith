@@ -1,14 +1,14 @@
-"""Speech-to-text with word-level timestamps.
+"""Speech-to-text with word-level timestamps, by a hosted Whisper service.
 
 Engines:
   * groq   – Groq's hosted Whisper large-v3 (free tier available). Very fast;
-             audio is sent to Groq. Used automatically when GROQ_API_KEY is set.
-  * openai – OpenAI's hosted whisper-1. Audio is sent to OpenAI.
-  * local  – faster-whisper on this server. Runs on GPU when available,
-             otherwise CPU int8. Audio never leaves the server.
+             audio is sent to Groq. The default; needs a Groq API key, either the
+             server's GROQ_API_KEY or the visitor's own (see keys.py).
+  * openai – OpenAI's hosted whisper-1 (TRANSCRIBE_ENGINE=openai, OPENAI_API_KEY).
 
-With a hosted engine, the local model is kept as a backup (LOCAL_FALLBACK=1)
-and takes over when the hosted service is unreachable or rate-limited.
+There is no speech model on this server: nothing to download, no GPU, no
+Hugging Face. Everything after the words and their timings (styling, layout,
+the timeline, export) happens in the browser.
 """
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ import os
 import re
 import subprocess
 import tempfile
-import threading
 import time
 from pathlib import Path
 from typing import Callable
@@ -29,37 +28,23 @@ from .spelling import convert_word
 
 log = logging.getLogger("captions.transcribe")
 
-WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "large-v3")
-# The on-server speech model lives in the repo (models/, fetched by scripts/fetch_model.py — see
-# run.sh), not in the machine's own cache (~/.cache/huggingface), so a fresh clone carries no hidden
-# dependency on what happens to be installed on the computer it runs on.
-MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
-
-
-def model_location(name: str = WHISPER_MODEL) -> tuple[str, dict]:
-    """What to pass to WhisperModel: the model folder in the repo when it's been fetched, otherwise the
-    model's name with any download still landing inside the repo's models/ folder."""
-    folder = MODELS_DIR / f"faster-whisper-{name}"
-    if (folder / "model.bin").is_file():
-        return str(folder), {}
-    return name, {"download_root": str(MODELS_DIR / "hub")}
 HOSTED = {
     # engine: (API base URL, model, API key variable)
     "groq": (os.environ.get("GROQ_API_BASE", "https://api.groq.com/openai/v1"), "whisper-large-v3",
              "GROQ_API_KEY"),
     "openai": ("https://api.openai.com/v1", "whisper-1", "OPENAI_API_KEY"),
 }
-ENGINE = os.environ.get("TRANSCRIBE_ENGINE") or ("groq" if os.environ.get("GROQ_API_KEY") else "local")
-_ENGINE_CHOSEN = bool(os.environ.get("TRANSCRIBE_ENGINE"))
+ENGINE = os.environ.get("TRANSCRIBE_ENGINE", "groq")
+if ENGINE not in HOSTED:
+    log.warning("TRANSCRIBE_ENGINE=%r isn't available (only %s); using groq", ENGINE, ", ".join(HOSTED))
+    ENGINE = "groq"
 
 
-def pick_engine() -> str:
-    """The engine for the work in scope: a visitor's own Groq key (see keys.py) switches a server that
-    would otherwise use its on-server model over to Groq — unless the operator pinned TRANSCRIBE_ENGINE."""
-    if ENGINE in HOSTED or _ENGINE_CHOSEN or not keys.get():
-        return ENGINE
-    return "groq"
-LOCAL_FALLBACK = os.environ.get("LOCAL_FALLBACK", "1") == "1"
+def has_key() -> bool:
+    """Is there a key for the engine — the server's own, or the visitor's in scope (keys.py)?"""
+    return bool(keys.get(HOSTED[ENGINE][2]))
+
+
 # Hosted APIs accept files up to 25 MB; audio is split into chunks below that.
 CHUNK_BYTES = int(os.environ.get("HOSTED_CHUNK_BYTES", str(24 * 1024 * 1024)))
 CHUNK_SECONDS = 600
@@ -145,18 +130,11 @@ def transcribe(audio_path: str, duration: float, lang_id: str, vocabulary: str,
             size += len(v) + 2
         prompt = (prompt + " " + ", ".join(terms) + ".").strip()
 
-    engine = chosen = pick_engine()
-    if engine in HOSTED:
-        try:
-            result = _hosted(engine, audio_path, duration, code, prompt, progress)
-        except HostedUnavailable as e:
-            if not LOCAL_FALLBACK:
-                raise TranscriptionError(str(e)) from e
-            log.warning("%s unavailable (%s); using the on-server model", engine, e)
-            engine = "local"
-            result = _local(audio_path, duration, code, prompt, vocab, progress)
-    else:
-        result = _local(audio_path, duration, code, prompt, vocab, progress)
+    engine = ENGINE
+    try:
+        result = _hosted(engine, audio_path, duration, code, prompt, progress)
+    except HostedUnavailable as e:
+        raise TranscriptionError(str(e)) from e
 
     words = result["words"]
     if lang_id in ("en-US", "en-GB", "en-IN"):
@@ -177,7 +155,6 @@ def transcribe(audio_path: str, duration: float, lang_id: str, vocabulary: str,
         "requested": lang_id,
         "spaced": result["language"] not in UNSPACED,
         "engine": engine,
-        "fallback": engine != chosen,
         "words": words,
     }
 
@@ -206,94 +183,9 @@ def _fix_overlaps(words: list[dict]) -> None:
             w["end"] = nxt
 
 
-# --------------------------------------------------------------------- local
-
-_model = None
-_model_lock = threading.Lock()
-_device: str | None = None
-
-
 def model_status() -> dict:
     """Reported by /api/health so a deployment can confirm what is running."""
-    status = {"engine": ENGINE}
-    if ENGINE in HOSTED:
-        status["hostedModel"] = HOSTED[ENGINE][1]
-        status["hostedKeySet"] = bool(os.environ.get(HOSTED[ENGINE][2]))
-    if ENGINE == "local" or LOCAL_FALLBACK:
-        status.update({"localModel": WHISPER_MODEL, "device": _device, "modelLoaded": _model is not None})
-    return status
-
-
-def _get_model():
-    global _model, _device
-    with _model_lock:
-        if _model is None:
-            try:
-                import ctranslate2
-                from faster_whisper import WhisperModel
-            except ImportError:  # slim images (e.g. Render's free plan) ship without it
-                raise RuntimeError("Captions need a Groq API key on this server — add your own free key "
-                                   "with the Groq key button at the top, then try again.") from None
-
-            if ctranslate2.get_cuda_device_count() > 0:
-                device, compute = "cuda", "float16"
-            else:
-                device, compute = "cpu", "int8"
-            log.info("loading whisper model %s on %s (%s)", WHISPER_MODEL, device, compute)
-            _device = device
-            where, extra = model_location()
-            _model = WhisperModel(where, device=device, compute_type=compute,
-                                  cpu_threads=os.cpu_count() or 4, **extra)
-        return _model
-
-
-def warm_up() -> None:
-    if ENGINE == "local" or LOCAL_FALLBACK:
-        threading.Thread(target=_safe_load, daemon=True).start()
-
-
-def _safe_load() -> None:
-    try:
-        _get_model()
-    except Exception:  # noqa: BLE001 - a missing backup model must not stop the app
-        log.exception("could not load the on-server model")
-
-
-# The on-server model uses every CPU core, so jobs take turns.
-_local_turn = threading.Semaphore(1)
-
-
-def _local(audio_path, duration, code, prompt, vocab, progress) -> dict:
-    with _local_turn:
-        return _local_run(audio_path, duration, code, prompt, vocab, progress)
-
-
-def _local_run(audio_path, duration, code, prompt, vocab, progress) -> dict:
-    model = _get_model()
-    segments, info = model.transcribe(
-        audio_path,
-        language=code,
-        task="transcribe",
-        beam_size=5,
-        word_timestamps=True,
-        vad_filter=True,
-        vad_parameters={"min_silence_duration_ms": 400, "speech_pad_ms": 200},
-        condition_on_previous_text=False,  # avoids repetition loops on long videos
-        initial_prompt=prompt or None,
-        hotwords=", ".join(vocab) if vocab else None,
-        language_detection_segments=3,
-    )
-    words = []
-    for seg in segments:
-        for w in seg.words or []:
-            text = w.word.strip()
-            if text:
-                words.append({"text": text, "start": round(w.start, 3), "end": round(w.end, 3),
-                              "conf": round(w.probability, 3)})
-        if duration:
-            progress(min(seg.end / duration, 0.99))
-    return {"language": info.language, "probability": round(info.language_probability, 3),
-            "words": words}
+    return {"engine": ENGINE, "hostedModel": HOSTED[ENGINE][1], "hostedKeySet": bool(os.environ.get(HOSTED[ENGINE][2]))}
 
 
 # ------------------------------------------------------------------ hosted
@@ -307,7 +199,8 @@ def _hosted(engine, audio_path, duration, code, prompt, progress) -> dict:
     base, model, key_var = HOSTED[engine]
     key = keys.get(key_var)
     if not key:
-        raise HostedUnavailable(f"{key_var} is not set")
+        raise HostedUnavailable("Captions need a Groq API key — add yours with the Groq key button at the top."
+                                if engine == "groq" else f"{key_var} is not set")
     progress(0.05)
     with tempfile.TemporaryDirectory() as tmp:
         chunks = _split_audio(audio_path, Path(tmp))
@@ -372,7 +265,8 @@ def _post_transcription(base, model, key, path, code, prompt) -> dict:
                 continue
             raise HostedUnavailable(f"HTTP {r.status_code} (rate limit or outage)")
         if r.status_code in (401, 403):
-            raise HostedUnavailable("the API key was rejected")
+            raise HostedUnavailable("The API key was rejected — check it with the Groq key button at the top "
+                                    "(or the server's key setting).")
         raise TranscriptionError(f"Transcription failed: {r.text[:300]}")
     raise HostedUnavailable("no response")
 

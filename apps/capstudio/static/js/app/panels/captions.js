@@ -37,7 +37,7 @@ function languageSection() {
       await generate(undefined, { language: sel.value, vocabulary: vocab.value });
     } });
   const summary = tr
-    ? `${langLabel(tr.language)}${tr.requested === 'auto' ? ' · detected automatically' : ''}${tr.engine === 'local' && tr.fallback ? ' · backup engine' : ''}`
+    ? `${langLabel(tr.language)}${tr.requested === 'auto' ? ' · detected automatically' : ''}`
     : 'Not generated yet';
   return section('Language',
     h('div', { class: 'row-label' }, h('span', {}, summary)),

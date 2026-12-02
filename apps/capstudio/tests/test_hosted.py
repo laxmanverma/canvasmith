@@ -38,7 +38,7 @@ def test_punctuation_restored_and_unsure_words_flagged(groq, monkeypatch, audio)
     out = transcribe.transcribe(audio, 30, "en-US", "Pickrr", lambda p: None)
     assert [w["text"] for w in out["words"]] == ["Hello,", "world!"]
     assert all(w["conf"] == 0.4 for w in out["words"])
-    assert out["engine"] == "groq" and not out["fallback"] and out["language"] == "en"
+    assert out["engine"] == "groq" and out["language"] == "en"
     sent = groq[0]
     assert sent["model"] == "whisper-large-v3" and sent["language"] == "en" and "Pickrr" in sent["prompt"]
 
@@ -60,13 +60,11 @@ def test_long_audio_is_chunked_with_correct_offsets(groq, monkeypatch, audio):
     assert "w1." in groq[1]["prompt"]  # previous chunk's tail is passed on
 
 
-def test_rate_limit_falls_back_to_on_server_model(groq, monkeypatch, audio):
+def test_long_rate_limit_reports_an_error(groq, monkeypatch, audio):
     monkeypatch.setattr(transcribe.httpx, "post",
                         lambda url, **kw: httpx.Response(429, headers={"retry-after": "3600"}))
-    monkeypatch.setattr(transcribe, "_local", lambda *a: {
-        "language": "hi", "probability": 0.9, "words": [{"text": "नमस्ते", "start": 0, "end": 1, "conf": 0.9}]})
-    out = transcribe.transcribe(audio, 30, "auto", "", lambda p: None)
-    assert out["engine"] == "local" and out["fallback"] and out["words"][0]["text"] == "नमस्ते"
+    with pytest.raises(transcribe.TranscriptionError, match="rate limit"):
+        transcribe.transcribe(audio, 30, "auto", "", lambda p: None)
 
 
 def test_short_rate_limit_is_retried(groq, monkeypatch, audio):
@@ -77,17 +75,21 @@ def test_short_rate_limit_is_retried(groq, monkeypatch, audio):
     assert out["engine"] == "groq" and out["words"][0]["text"] == "ok"
 
 
-def test_bad_key_falls_back(groq, monkeypatch, audio):
+def test_bad_key_tells_the_user_where_to_fix_it(groq, monkeypatch, audio):
     monkeypatch.setattr(transcribe.httpx, "post", lambda url, **kw: httpx.Response(401, json={}))
-    monkeypatch.setattr(transcribe, "_local", lambda *a: {"language": "en", "probability": 1, "words": [
-        {"text": "x", "start": 0, "end": 1, "conf": 1}]})
-    assert transcribe.transcribe(audio, 30, "auto", "", lambda p: None)["engine"] == "local"
+    with pytest.raises(transcribe.TranscriptionError, match="Groq key button"):
+        transcribe.transcribe(audio, 30, "auto", "", lambda p: None)
 
 
-def test_no_fallback_reports_error(groq, monkeypatch, audio):
-    monkeypatch.setattr(transcribe, "LOCAL_FALLBACK", False)
+def test_outage_reports_an_error(groq, monkeypatch, audio):
     monkeypatch.setattr(transcribe.httpx, "post", lambda url, **kw: httpx.Response(503))
     with pytest.raises(transcribe.TranscriptionError):
+        transcribe.transcribe(audio, 30, "auto", "", lambda p: None)
+
+
+def test_no_key_says_how_to_add_one(monkeypatch, audio):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    with pytest.raises(transcribe.TranscriptionError, match="Groq key button"):
         transcribe.transcribe(audio, 30, "auto", "", lambda p: None)
 
 

@@ -25,7 +25,9 @@ def fake(audio, duration, code, prompt, vocab, progress):
          "conf": 0.3 if i in (5, 17) else 0.95} for i, t in enumerate(toks)]}
 
 
-transcribe._local = fake
+# captions come from a hosted service; the stand-in answers instead of Groq (no key needed)
+transcribe._hosted = lambda engine, audio, duration, code, prompt, progress: fake(audio, duration, code, prompt, [], progress)
+transcribe.has_key = lambda: True
 
 # A stand-in for the text model behind "Change script" (Devanagari for a few known
 # words, and an English "translation" that's easy to recognise in tests) and
@@ -68,6 +70,5 @@ _here = pathlib.Path(__file__).parent
 for _path, _dir in (("/__panel-src", _here.parent / "panel"), ("/__panel", _here / "panel"), ("/__panel-ae", _here / "ae"), ("/__media", _here / "media")):
     main.app.router.routes.insert(0, __import__("starlette.routing", fromlist=["Mount"]).Mount(
         _path, app=StaticFiles(directory=_dir, html=True)))
-transcribe.warm_up = lambda: None
 uvicorn.run(main.app, host="127.0.0.1", port=int(sys.argv[1]) if len(sys.argv) > 1 else 8765,
             log_level="warning")

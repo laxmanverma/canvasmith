@@ -2,4 +2,3 @@
 __pycache__/
 tests/node_modules/
 tests/media/
-models/

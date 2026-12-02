@@ -51,9 +51,8 @@ JOB_TTL_MIN = float(os.environ.get("JOB_TTL_MIN", "120"))
 DOWNLOAD_GRACE_MIN = float(os.environ.get("DOWNLOAD_GRACE_MIN", "20"))
 SWEEP_SECONDS = 30
 
-# Hosted engines handle several videos at once; the on-server model one at a time.
-transcribe_pool = ThreadPoolExecutor(int(os.environ.get(
-    "TRANSCRIBE_CONCURRENCY", "3" if transcribe.ENGINE in transcribe.HOSTED else "1")))
+# Captions are made by a hosted service, so several videos can be done at once.
+transcribe_pool = ThreadPoolExecutor(int(os.environ.get("TRANSCRIBE_CONCURRENCY", "3")))
 render_pool = ThreadPoolExecutor(int(os.environ.get("RENDER_CONCURRENCY", "2")))
 
 
@@ -210,7 +209,6 @@ async def lifespan(_app: FastAPI):
     prepare_data_dir()
     threading.Thread(target=sweeper, daemon=True).start()
     threading.Thread(target=catalogue, daemon=True).start()  # first page load needs it
-    transcribe.warm_up()
     if os.environ.get("RENDER_EXTERNAL_URL") and os.environ.get("KEEP_AWAKE", "1") == "1":
         threading.Thread(target=keep_awake, args=(os.environ["RENDER_EXTERNAL_URL"],), daemon=True).start()
     yield
@@ -221,7 +219,7 @@ app.middleware("http")(auth.guard)
 # Added last so it runs first: the guard needs the session.
 # Over HTTPS the cookie is also sent when the site is shown inside the Adobe panel (a
 # page within another page), so signing in works there; plain HTTP keeps "lax".
-_HTTPS = bool(os.environ.get("SPACE_HOST") or os.environ.get("RENDER_EXTERNAL_URL") or os.environ.get("PUBLIC_URL", "").startswith("https"))
+_HTTPS = bool(os.environ.get("RENDER_EXTERNAL_URL") or os.environ.get("PUBLIC_URL", "").startswith("https"))
 app.add_middleware(SessionMiddleware, secret_key=auth.SESSION_SECRET, session_cookie="caption_panel",
                    max_age=14 * 24 * 3600, same_site="none" if _HTTPS else "lax", https_only=_HTTPS)
 app.include_router(auth.router)
@@ -256,11 +254,11 @@ def config(request: Request):
 
 
 def _config():
-    engine = transcribe.pick_engine()
     return {
-        "engine": engine,
-        "model": transcribe.HOSTED[engine][1] if engine in transcribe.HOSTED else transcribe.WHISPER_MODEL,
+        "engine": transcribe.ENGINE,
+        "model": transcribe.HOSTED[transcribe.ENGINE][1],
         "serverKey": keys.server_has(),
+        "captionsReady": transcribe.has_key(),   # false until a key is added (server's or the visitor's)
         "languages": [{"id": i, "label": label, "group": g} for i, _, label, g in transcribe.LANGUAGES]
         + [{"id": u, "label": label, "group": "Indian", "unsupported": True} for u, label in transcribe.UNSUPPORTED],
         "maxUploadMB": MAX_UPLOAD_MB,
@@ -562,9 +560,13 @@ def start_transcription(job_id: str, req: TranscribeReq, request: Request):
         raise HTTPException(409, "Captions are already being generated.")
     if not job.info.get("acodec"):
         raise HTTPException(400, "This video has no audio track to caption.")
+    user_key = keys.from_request(request)
+    with keys.scope(user_key):
+        if not transcribe.has_key():   # say so now, rather than queue a job that can only fail
+            raise HTTPException(400, "Captions need a Groq API key — add yours with the Groq key button at the top.")
     job.transcription = Task(status="queued")
     # the visitor's key is read here and carried to the worker thread (a context var doesn't cross it)
-    transcribe_pool.submit(_run_transcription, job, req, keys.from_request(request))
+    transcribe_pool.submit(_run_transcription, job, req, user_key)
     return job.public()
 
 
@@ -576,10 +578,9 @@ def _run_transcription(job: Job, req: TranscribeReq, user_key: str | None = None
 def _transcribe_job(job: Job, req: TranscribeReq) -> None:
     task = job.transcription
     task.status, task.started = "running", time.time()
-    mp3 = transcribe.pick_engine() in transcribe.HOSTED
-    audio = job.dir / ("audio.mp3" if mp3 else "audio.wav")
+    audio = job.dir / "audio.mp3"   # small enough to send to the hosted service
     try:
-        media.extract_audio(str(job.source), str(audio), mp3=mp3)
+        media.extract_audio(str(job.source), str(audio), mp3=True)
         task.progress = 0.03
 
         def progress(p: float) -> None:

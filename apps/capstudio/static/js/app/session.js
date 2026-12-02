@@ -139,9 +139,6 @@ async function applyTranscript(tr) {
   emit('captions');
   const lang = describeLang(tr.language);
   toast(`Captions ready: ${tr.words.length} words in ${lang}${tr.requested === 'auto' ? ' (detected automatically)' : ''}`, 'ok');
-  if (tr.fallback) {
-    toast('The fast caption service was busy, so the backup engine wrote these captions. Please check them carefully.', 'info', 9000);
-  }
 }
 
 export async function leaveProject({ beacon = false } = {}) {
