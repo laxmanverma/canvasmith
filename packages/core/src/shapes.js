@@ -226,7 +226,7 @@ export function describeLayer(o) {
   }
   if (o.type === 'group' && o.role === 'shape') return { kind: 'badge', subtitle: locked + 'Sticker' };
   if (o.type === 'group') {
-    const kids = o._objects || [], texts = kids.filter(isTextObj).length;
+    const kids = (o._objects || []).filter(k => k.role !== 'al-bg'), texts = kids.filter(isTextObj).length;
     if (texts && texts < kids.length) return { kind: 'group', subtitle: 'Text & Vector Group' };
     if (texts && texts === kids.length) return { kind: 'group', subtitle: `Text group (${kids.length})` };
     return { kind: 'group', subtitle: `Group (${kids.length} element${kids.length === 1 ? '' : 's'})` };

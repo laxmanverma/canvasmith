@@ -973,7 +973,7 @@ test('voice coverage: every public Editor method is mapped or consciously exempt
   const methods = [...new Set([...editor.matchAll(/^  (?:async )?([a-z][A-Za-z0-9]*)\(/gm)].map(m => m[1]))];
   const EXEMPT = {
     // plumbing / lifecycle
-    constructor: 'ctor', destroy: 'lifecycle', refreshFonts: 'font-load plumbing', on: 'events', off: 'events', toJSON: 'serialisation', loadJSON: 'serialisation', loadDocument: 'tab-switch plumbing (DocumentSet)', nextSpot: 'placement helper', matchColor: 'needs a reference layer (panel action)', matchColorSources: 'getter', blendPreview: 'thumbnail source (panel)', fillMaskGradient: 'pointer-tool equivalent (mask gradient)', frameList: 'getter', combineInfo: 'getter', frameBounds: 'getter', renameFrame: 'panel text edit (no spoken equivalent)', exportAllFrames: 'file export (export command is single-image)', commitLive: 'slider-drag plumbing', setVoidColor: 'theme plumbing (theme command)', setAccent: 'theme plumbing (host theme)', openImageResult: 'internal AI result sink',
+    constructor: 'ctor', destroy: 'lifecycle', refreshFonts: 'font-load plumbing', on: 'events', off: 'events', toJSON: 'serialisation', loadJSON: 'serialisation', loadDocument: 'tab-switch plumbing (DocumentSet)', nextSpot: 'placement helper', matchColor: 'needs a reference layer (panel action)', matchColorSources: 'getter', blendPreview: 'thumbnail source (panel)', fillMaskGradient: 'pointer-tool equivalent (mask gradient)', frameList: 'getter', frameGuides: 'getter', autoLayoutInfo: 'getter', setAutoLayout: 'panel setting', setAutoLayoutChild: 'panel setting', previewAutoLayout: 'panel hover guides', setFrameGuides: 'panel setting (layout guides)', combineInfo: 'getter', frameBounds: 'getter', renameFrame: 'panel text edit (no spoken equivalent)', exportAllFrames: 'file export (export command is single-image)', commitLive: 'slider-drag plumbing', setVoidColor: 'theme plumbing (theme command)', setAccent: 'theme plumbing (host theme)', openImageResult: 'internal AI result sink',
     // read-only getters
     featherTarget: 'getter', getImageGeometry: 'getter', getImageHistogram: 'getter', getShapeGradient: 'getter', getStroke: 'getter', getTextProps: 'getter', textSelectionFill: 'getter', isFillVisible: 'getter', isEditablePath: 'getter', cornerRadiusOf: 'getter', canRefineCutout: 'getter', backgroundGapFraction: 'getter',
     // pointer-position-driven (a click/drag on the canvas has no spoken equivalent; the named-object route is selectObject)
@@ -1468,4 +1468,87 @@ test('icons: search batches one request per set and builds SVG locally', async (
     assert.equal(calls.length, 3, 'already cached: no extra request');
     assert.ok(svg.includes('fill="#ef6a2d"') && !svg.includes('currentColor') && svg.includes('viewBox="0 0 24 24"'));
   } finally { globalThis.fetch = real; }
+});
+
+test('CapStudio font catalogue (fonts.json) matches the font files', async () => {
+  const { buildCatalogue } = await import('../scripts/build-fonts.mjs');
+  const { readFileSync } = await import('node:fs');
+  const file = new URL('../apps/demo/capstudio/fonts/fonts.json', import.meta.url);
+  const built = buildCatalogue();
+  assert.ok(built.length > 100);
+  assert.equal(readFileSync(file, 'utf8'), JSON.stringify(built) + '\n', 'stale: run npm run fonts');
+});
+
+test('layout guides: defaults, clamping and column maths', async () => {
+  const { normalizeGuide, normalizeGuides, guideBands } = await import('../packages/core/src/layout-guides.js');
+  assert.deepEqual(normalizeGuide(), { type: 'grid', size: 10, count: 5, margin: 0, gutter: 20, color: '#ff0000', alpha: 0.1, visible: true });
+  assert.equal(normalizeGuide({ size: 0, alpha: 7, type: 'nope', color: 'red' }).size, 1);
+  assert.equal(normalizeGuide({ alpha: 7 }).alpha, 1);
+  assert.equal(normalizeGuide({ size: '' }).size, 10);
+  assert.equal(normalizeGuides(Array(9).fill({})).length, 4);
+  assert.deepEqual(guideBands(100, { count: 2, margin: 10, gutter: 20 }), [[10, 30], [60, 30]]);
+  assert.deepEqual(guideBands(10, { count: 5, margin: 0, gutter: 20 }), []);
+});
+
+test('auto layout: hug, fixed, gap, padding and alignment', async () => {
+  const { computeAutoLayout, normalizeAutoLayout, guessFlow } = await import('../packages/core/src/auto-layout.js');
+  const sizes = [{ w: 40, h: 20 }, { w: 60, h: 40 }];
+  const pad = { t: 5, r: 10, b: 15, l: 20 };
+  const row = computeAutoLayout({ dir: 'row', gap: 8, padding: pad }, sizes);
+  assert.deepEqual([row.w, row.h], [138, 60]);
+  assert.deepEqual(row.centers, [{ x: 40, y: 15 }, { x: 98, y: 25 }]);
+  const col = computeAutoLayout({ dir: 'column', gap: 8, padding: pad, alignX: 1 }, sizes);
+  assert.deepEqual([col.w, col.h], [90, 88]);
+  assert.deepEqual(col.centers.map((c) => c.x), [60, 50]);
+  const fixed = computeAutoLayout({ dir: 'row', gap: 0, padding: { t: 0, r: 0, b: 0, l: 0 }, sizeW: 'fixed', sizeH: 'fixed', w: 200, h: 100, alignX: 0.5, alignY: 1 }, sizes);
+  assert.deepEqual(fixed.centers, [{ x: 70, y: 90 }, { x: 120, y: 80 }]);
+  // never smaller than its padding; empty is just the padding
+  assert.equal(computeAutoLayout({ sizeW: 'fixed', w: 5, padding: pad }, []).w, 30);
+  assert.equal(normalizeAutoLayout({ gap: -4, dir: 'x', alignX: 0.3 }).gap, -4);   // negative gaps overlap items
+  assert.deepEqual(guessFlow([{ left: 0, top: 50, width: 10, height: 10 }, { left: 0, top: 0, width: 10, height: 10 }]), { dir: 'column', order: [1, 0], gap: 40 });
+});
+
+test('auto layout: Fill takes the leftover room', async () => {
+  const { computeAutoLayout } = await import('../packages/core/src/auto-layout.js');
+  const al = { dir: 'row', gap: 10, padding: { t: 0, r: 0, b: 0, l: 0 }, sizeW: 'fixed', w: 200, sizeH: 'fixed', h: 80 };
+  const out = computeAutoLayout(al, [{ w: 40, h: 20 }, { w: 5, h: 20, fillW: true, fillH: true }, { w: 5, h: 20, fillW: true }]);
+  assert.deepEqual(out.sizes.map((s) => s.w), [40, 70, 70]);
+  assert.deepEqual(out.sizes.map((s) => s.h), [20, 80, 20]);
+});
+
+test('auto layout: wrap, auto and negative gap, min and max', async () => {
+  const { computeAutoLayout, normalizeAutoLayout } = await import('../packages/core/src/auto-layout.js');
+  const none = { t: 0, r: 0, b: 0, l: 0 }, box = { w: 40, h: 20 };
+  const wrap = computeAutoLayout({ dir: 'row', wrap: true, gap: 10, crossGap: 5, padding: none, sizeW: 'fixed', w: 100 }, [box, box, box]);
+  assert.deepEqual([wrap.w, wrap.h], [100, 45]);
+  assert.deepEqual(wrap.centers, [{ x: 20, y: 10 }, { x: 70, y: 10 }, { x: 20, y: 35 }]);
+  // hug with a max width wraps at the max
+  assert.equal(computeAutoLayout({ dir: 'row', wrap: true, gap: 0, padding: none, maxW: 90 }, [box, box, box]).h, 40);
+  const spread = computeAutoLayout({ dir: 'row', autoGap: true, padding: none, sizeW: 'fixed', w: 200, alignX: 1 }, [box, box, box]);
+  assert.deepEqual(spread.centers.map((c) => c.x), [20, 100, 180]);
+  assert.equal(computeAutoLayout({ dir: 'row', gap: -10, padding: none }, [box, box]).w, 70);
+  assert.equal(computeAutoLayout({ dir: 'row', padding: none, minW: 300 }, [box]).w, 300);
+  assert.equal(computeAutoLayout({ dir: 'column', padding: none, maxH: 30, gap: 0 }, [box, box]).h, 30);
+  assert.equal(normalizeAutoLayout({ minW: '', gap: -3 }).minW, null);
+});
+
+test('auto layout: grid placement, spans and sizing', async () => {
+  const { computeAutoLayout, placeInGrid } = await import('../packages/core/src/auto-layout.js');
+  assert.deepEqual(placeInGrid(3, [{}, { colSpan: 3 }, { rowSpan: 2 }, {}, {}]).map((p) => [p.col, p.row]), [[0, 0], [0, 1], [0, 2], [1, 2], [2, 2]]);
+  const none = { t: 0, r: 0, b: 0, l: 0 }, a = { w: 40, h: 20 }, b = { w: 60, h: 30 };
+  const hug = computeAutoLayout({ dir: 'grid', cols: 2, gap: 10, padding: none }, [a, b, a]);
+  assert.deepEqual([hug.w, hug.h, hug.cells.length], [110, 60, 4]);
+  const fixed = computeAutoLayout({ dir: 'grid', cols: 2, gap: 10, padding: none, sizeW: 'fixed', w: 210 }, [{ ...a, fillW: true }, b, { ...a, colSpan: 2, fillW: true }]);
+  assert.deepEqual(fixed.sizes.map((s) => s.w), [100, 60, 210]);
+});
+
+test('auto layout: baseline, padding shorthand and suggested rows', async () => {
+  const { computeAutoLayout, parsePadding, suggestRows } = await import('../packages/core/src/auto-layout.js');
+  const none = { t: 0, r: 0, b: 0, l: 0 };
+  const out = computeAutoLayout({ dir: 'row', baseline: true, gap: 0, padding: none }, [{ w: 10, h: 40, base: 30 }, { w: 10, h: 20, base: 15 }]);
+  assert.deepEqual(out.centers.map((c) => c.y), [20, 25]);
+  assert.deepEqual(parsePadding('1,2,3,4'), { t: 1, r: 2, b: 3, l: 4 });
+  assert.deepEqual(parsePadding('5, 8'), { t: 5, r: 8, b: 5, l: 8 });
+  assert.equal(parsePadding('x'), null);
+  assert.deepEqual(suggestRows([{ left: 50, top: 0, width: 10, height: 20 }, { left: 0, top: 5, width: 10, height: 20 }, { left: 0, top: 60, width: 80, height: 20 }]), [[1, 0], [2]]);
 });

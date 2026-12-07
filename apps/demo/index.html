@@ -2,6 +2,8 @@
 <html lang="en" data-mode="light">
 <head>
 <meta charset="utf-8">
+<script src="/apps/demo/loader.js"></script>
+<script>addEventListener('DOMContentLoaded', () => window.pageLoader?.done());</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Canvasmith — vanilla demo (no React, no build)</title>
 <!-- inline, so the browser's automatic /favicon.ico request doesn't 404 in the console on every load -->
@@ -606,11 +608,6 @@
   .stroke-seg { flex:1; padding:3px }
   .stroke-seg .act { padding:5px 4px; font-size:11.5px }
   .field-row .stroke-gap-label { flex:0 0 auto }
-  .cv-ratios { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:8px }
-  .cv-ratios button { all:unset; box-sizing:border-box; text-align:center; padding:8px 0; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--dim); font-size:11.5px; font-weight:600; cursor:pointer; transition:border-color .1s,color .1s,background .1s }
-  .cv-ratios button:hover { color:var(--ink); border-color:var(--dim-2) }
-  .cv-ratios button:focus-visible { box-shadow:var(--ring) }
-  .cv-ratios button[data-on=true] { color:var(--accent); border-color:color-mix(in srgb, var(--accent) 60%, transparent); background:color-mix(in srgb, var(--accent) 12%, var(--bg)) }
   .cv-swatch { position:relative; flex:none; width:40px; height:40px; border-radius:6px; overflow:hidden; border:1px solid var(--line);
     background:repeating-conic-gradient(#d9d9de 0 25%, #ffffff 0 50%) 0 0/10px 10px }
   .cv-swatch > i { position:absolute; inset:0 }
@@ -872,10 +869,6 @@
   .seg .act { height:26px; background:none; border-radius:5px; font-size:11.5px }
   .seg .act[data-on=true] { background:var(--panel); color:var(--ink); box-shadow:var(--shadow-sm); font-weight:600 }
   :root[data-mode="dark"] .seg .act[data-on=true], :root:not([data-mode]) .seg .act[data-on=true] { background:#3a3a40 }
-  .cv-ratios { gap:4px }
-  .cv-ratios button { padding:6px 0; border:none; border-radius:6px; background:var(--ctl); font-weight:500; font-size:11.5px }
-  .cv-ratios button:hover { border:none; background:var(--ctl-hover) }
-  .cv-ratios button[data-on=true] { background:color-mix(in srgb, var(--accent) 18%, var(--ctl)); color:var(--accent) }
   .status-pill { font-size:10px; font-weight:600; padding:1px 7px; letter-spacing:0; text-transform:none }
   .tag { border-radius:5px; background:var(--ctl) }
 
@@ -954,15 +947,28 @@
   #doctab-add:hover { color:var(--ink); background:var(--ctl) }
   /* Frame properties (Canvas section): the working frame's name + add/delete, in the same filled-control
      family as the W/H fields below. Switching frames is done on the canvas labels / Layers folders. */
-  .fr-bar { display:flex; gap:6px; margin:8px 0 4px }
-  .fr-field { flex:1; min-width:0; display:flex; align-items:center; gap:8px; height:34px; padding:0 10px; border-radius:6px; background:var(--ctl); border:1px solid transparent; color:var(--dim-2); transition:border-color .1s, box-shadow .1s }
+  .fr-head { display:flex; align-items:center; gap:2px; margin-bottom:6px; font-size:11.5px }
+  .fr-head strong { font-weight:600; color:var(--ink) }
+  .fr-head > span { flex:1; margin-left:6px; color:var(--dim-2); font-variant-numeric:tabular-nums }
+  .fr-field { flex:1; min-width:0; display:flex; align-items:center; gap:8px; height:32px; padding:0 10px; border-radius:6px; background:var(--ctl); border:1px solid transparent; color:var(--dim-2); transition:border-color .1s, box-shadow .1s }
   .fr-field:hover { border-color:var(--dim-2) }
   .fr-field:focus-within { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent) }
-  .fr-field input { all:unset; flex:1; min-width:0; font-size:12.5px; font-weight:600; color:var(--ink) }
-  .fr-btn { all:unset; box-sizing:border-box; flex:none; display:grid; place-items:center; width:34px; height:34px; border-radius:6px; background:var(--ctl); color:var(--dim); cursor:pointer; transition:background .1s, color .1s }
+  .fr-field input { all:unset; flex:1; min-width:0; font-size:12px; font-weight:500; color:var(--ink) }
+  .fr-btn { all:unset; box-sizing:border-box; flex:none; display:grid; place-items:center; width:26px; height:26px; border-radius:6px; background:transparent; color:var(--dim); cursor:pointer; transition:background .1s, color .1s }
   .fr-btn:hover { background:var(--ctl-hover); color:var(--ink) }
   .fr-btn:focus-visible { box-shadow:var(--ring) }
-  .fr-btn:disabled { opacity:.35; cursor:not-allowed; background:var(--ctl); color:var(--dim) }
+  .layer[data-aldrop=above] { box-shadow:0 -2px 0 0 var(--accent) }
+  .layer[data-aldrop=below] { box-shadow:0 2px 0 0 var(--accent) }
+  .fr-presets details + details { border-top:1px solid var(--line) }
+  .fr-presets summary { list-style:none; display:flex; align-items:center; gap:8px; padding:7px 2px; cursor:pointer; font-size:12px; color:var(--ink); border-radius:6px }
+  .fr-presets summary::-webkit-details-marker { display:none }
+  .fr-presets summary::before { content:''; border:4px solid transparent; border-left:5px solid var(--dim); border-right:0; transition:transform .1s }
+  .fr-presets details[open] > summary::before { transform:rotate(90deg) }
+  .fr-presets button { all:unset; box-sizing:border-box; display:flex; justify-content:space-between; gap:8px; width:100%; padding:6px 6px 6px 15px; border-radius:6px; cursor:pointer; font-size:12px; color:var(--ink) }
+  .fr-presets button span { color:var(--dim); font-variant-numeric:tabular-nums }
+  .fr-presets summary:hover, .fr-presets button:not(:disabled):hover { background:var(--ctl) }
+  .fr-presets summary:focus-visible, .fr-presets button:focus-visible { box-shadow:var(--ring) }
+  .fr-btn:disabled { opacity:.35; cursor:not-allowed; background:transparent; color:var(--dim) }
   #frame-del:not(:disabled):hover { color:var(--danger, #f87171) }
   /* Layers panel: frame folders (shown when the page has more than one frame) */
   .frame-head { display:flex; align-items:center; gap:6px; height:30px; margin:6px 0 2px; padding:0 8px 0 4px; border-radius:7px; cursor:pointer; color:var(--dim); font-size:12px; font-weight:600 }
@@ -992,7 +998,7 @@
      in the dimmest grey were 3.5:1), so FILLED accent surfaces use a slightly deeper blue while the
      accent stays as-is for text/rings, which it already passes as. */
   .act-accent, #export-btn, header .act-accent, .lp-ai-card .ai-detect-btn, .rail-btn[data-on=true], button[data-on=true], .chip[data-on=true],
-  .seg .act[data-on=true], .export-scale-btn[data-on=true], .aix-convert button.aix-primary, #extend-banner, .icon-btn[data-active=true],
+  .export-scale-btn[data-on=true], .aix-convert button.aix-primary, #extend-banner, .icon-btn[data-active=true],
   #persp-bar .act-accent, #path-bar .act-accent, .check-item[data-on=true] .box { background:var(--accent-fill, var(--accent)); border-color:var(--accent-fill, var(--accent)) }
   .act-accent:hover, #export-btn:hover, header .act-accent:hover { background:var(--accent-fill, var(--accent)) }
   /* Slider rows: the label is a bare text node, so every track began at a different x (Line height vs
@@ -1011,14 +1017,12 @@
 </style>
 <style>
   /* App menu on the Canvasmith logo: Editor (this page), Video editor and Caption studio (CapStudio's
-     /edit and / pages, apps/capstudio). CapStudio is its own Python app; each of its pages is shown
+     /edit and /index.html pages, apps/demo/capstudio). Part of this app; each of its pages is shown
      full-window below the header in its own frame, loaded the first time it's opened. */
   .app-menu { position:relative; flex-shrink:0 }
   #app-menu-btn { all:unset; cursor:pointer; display:flex; align-items:center; gap:6px; padding:3px 6px 3px 3px; margin-left:-3px; border-radius:8px }
   #app-menu-btn:hover, #app-menu-btn[aria-expanded=true] { background:var(--panel-2) }
   #app-menu-btn:focus-visible { box-shadow:var(--ring) }
-  #app-menu-cur { font-size:12px; font-weight:600; color:var(--dim) }
-  #app-menu-cur:empty { display:none }
   #app-menu-caret { display:flex; color:var(--dim) }
   .app-menu-pop { position:absolute; top:calc(100% + 6px); left:-3px; min-width:248px; z-index:60; padding:5px; border-radius:10px; background:var(--panel); border:1px solid var(--line); box-shadow:0 12px 32px rgba(0,0,0,.32) }
   .app-menu-pop[hidden] { display:none }
@@ -1029,15 +1033,6 @@
   .app-menu-pop .ds { font-size:11.5px; color:var(--dim); margin-top:1px }
   .app-menu-pop .ok { color:var(--accent); visibility:hidden }
   .app-menu-pop button[aria-checked=true] .ok { visibility:visible }
-  #capstudio-view { position:fixed; inset:48px 0 0 0; z-index:19; background:#050505 }
-  #capstudio-view[hidden] { display:none }
-  #capstudio-view iframe { display:block; width:100%; height:100%; border:0 }
-  #capstudio-view iframe[hidden] { display:none }
-  #capstudio-down { position:absolute; inset:0; display:grid; place-items:center; color:#d4d4d8; text-align:center; padding:24px }
-  #capstudio-down[hidden] { display:none }
-  #capstudio-down code { background:#18181b; padding:2px 6px; border-radius:5px; color:#fafafa }
-  #capstudio-down button { margin-top:14px; padding:6px 14px; border-radius:8px; border:1px solid #3f3f46; background:#18181b; color:#fafafa; cursor:pointer; font:inherit }
-  body:not([data-app=editor]) header > :not(.app-menu):not(#theme-toggle) { visibility:hidden }   /* the theme toggle themes CapStudio too */
 </style>
 </head>
 <body>
@@ -1308,18 +1303,20 @@
         </div>
       </div>
     <div id="canvas-section">
-      <div class="grp" style="margin-top:0;padding-top:0;border-top:none"><span>Frame</span><span class="aside" id="frame-count"></span></div>
-      <div class="fr-bar">
-        <label class="fr-field" title="Frame name — rename it here"><span class="fr-field-ico" id="frame-field-ico"></span><input id="frame-name" maxlength="40" spellcheck="false" aria-label="Frame name"></label>
+      <div class="fr-head">
+        <strong>Frame</strong><span id="frame-count"></span>
         <button class="fr-btn" id="frame-add" title="Add a frame to this page" aria-label="Add frame"></button>
         <button class="fr-btn" id="frame-del" title="Delete this frame and its layers" aria-label="Delete frame"></button>
       </div>
+      <label class="fr-field" title="Frame name — rename it here"><span class="fr-field-ico" id="frame-field-ico"></span><input id="frame-name" maxlength="40" spellcheck="false" aria-label="Frame name"></label>
+      <div class="grp"><span>Frame presets</span></div>
+      <div class="fr-presets" id="frame-presets"></div>
       <div class="grp"><span>Frame size</span><span class="aside" id="cv-ratio-label"></span></div>
       <div class="cv-dims">
         <label class="cv-dim" title="Width"><span class="cv-dim-ico" id="cv-w-ico"></span><input type="number" id="cv-w" min="1" max="8000" aria-label="Canvas width"><span>px</span></label>
         <label class="cv-dim" title="Height"><span class="cv-dim-ico" id="cv-h-ico"></span><input type="number" id="cv-h" min="1" max="8000" aria-label="Canvas height"><span>px</span></label>
       </div>
-      <div class="cv-ratios" id="cv-ratios"></div>
+      <div id="layout-guides"></div>
       <div class="grp"><span>Background fill</span><button class="cv-link" id="cv-transparent"></button></div>
       <div class="swatch-row">
         <span class="cv-swatch" title="Background colour"><i id="cv-bg-chip"></i><input type="color" id="cv-bg" aria-label="Background colour"></span>
@@ -1344,6 +1341,7 @@
       <span class="d">Select a layer above, or on the canvas, to see and edit its properties.</span>
     </div>
 
+    <div id="auto-layout"></div>
     <div id="props-body">
     <!-- quick-jump: a photo's Adjust / Geometry sections sit ~2 screens down the panel, so each selected layer gets chips for the sections it has -->
     <div id="prop-jump" class="prop-jump" role="navigation" aria-label="Jump to section" hidden></div>
@@ -1721,7 +1719,7 @@ import { Editor, layerTypeLabel, REGION_FILL_ALPHA, outlineRegion, rgba, splitGr
   snapToEdge, selectionBounds, uid, PAINT_TOOLS, SHAPE_TOOLS, SEL_TOOLS, installAutosave, restoreSession, readSession, DocumentSet, MAX_DOCS,
   discardToTrash, restoreDiscarded, exportProject, loadProject, FX_DEFAULTS, ADJUST_CONTROLS, formatAdjustValue, GEOMETRY_DEFAULTS, GEOMETRY_CONTROLS, formatGeometryValue,
   HSL_BANDS, HSL_PROPS, hslBandLabel, getHslValue, setHslValue, hslBandTrack,
-  CURVE_CHANNELS, normalizeCurves, compactCurves, curveHitTest, curveInsertPoint, curveMovePoint, curveRemovePoint, curveSvgPath, drawPenOverlay, drawPickSpinner, mountContextMenu, strokeInfo, imageLayerName, stickerLabel, rankCommands, layerLabel }
+  CURVE_CHANNELS, normalizeCurves, compactCurves, curveHitTest, curveInsertPoint, curveMovePoint, curveRemovePoint, curveSvgPath, drawPenOverlay, drawPickSpinner, mountContextMenu, strokeInfo, imageLayerName, stickerLabel, rankCommands, layerLabel, FRAME_PRESETS, frameNameFor, mountLayoutGuides, mountAutoLayout }
   from '../../packages/core/src/index.js';
 
 /* The fabric <canvas> element is sized to fill the STAGE (like the reference editor's fitView),
@@ -1891,8 +1889,14 @@ ICON_PATHS.eyeOpen = EYE_OPEN; ICON_PATHS.eyeOff = EYE_OFF;
 /* ── theme toggle: swaps the light/dark palette via a data-mode attribute ── */
 const themeBtn = document.getElementById('theme-toggle');
 const applyMode = m => { document.documentElement.dataset.mode = m; themeBtn.innerHTML = iconSVG(m === 'dark' ? 'sun' : 'moon'); ed.setVoidColor(stageVoidColor()); ed.setAccent(getComputedStyle(document.documentElement).getPropertyValue('--accent-fill').trim() || undefined); };
-applyMode(document.documentElement.dataset.mode || 'light');   // light by default (set on <html>, so no dark flash)
-themeBtn.onclick = () => applyMode(document.documentElement.dataset.mode === 'dark' ? 'light' : 'dark');
+let savedMode = null;
+try { savedMode = localStorage.getItem('canvasmith.mode'); } catch (e) { /* storage blocked */ }
+applyMode(savedMode || document.documentElement.dataset.mode || 'light');   // the last choice, else light
+themeBtn.onclick = () => {
+  const next = document.documentElement.dataset.mode === 'dark' ? 'light' : 'dark';
+  applyMode(next);
+  try { localStorage.setItem('canvasmith.mode', next); } catch (e) { /* storage blocked */ }   // the video tools follow it
+};
 
 /* ── overlay chrome: dashed selection outline + crop scrim, drawn on fabric's top context ──
    The CORE keeps selection/crop as pure state; making them visible is the shell's job — this is
@@ -3801,17 +3805,11 @@ centerVBtn.onclick = () => { if (ed.fc.getActiveObject()) ed.alignActiveSelectio
 /* Refresh every field from the current active object. Runs on 'selection' and 'change' (the
    latter also fires after drags/transforms commit, keeping X/Y/W/H/angle live). */
 /* ── Canvas section: artboard W×H + aspect presets, and the page's background fill ───────── */
-const cvW = document.getElementById('cv-w'), cvH = document.getElementById('cv-h'), cvRatios = document.getElementById('cv-ratios');
+const cvW = document.getElementById('cv-w'), cvH = document.getElementById('cv-h');
 const cvRatioLabel = document.getElementById('cv-ratio-label'), cvTransparent = document.getElementById('cv-transparent');
 const cvBg = document.getElementById('cv-bg'), cvBgHex = document.getElementById('cv-bg-hex'), cvBgAlpha = document.getElementById('cv-bg-alpha'), cvBgChip = document.getElementById('cv-bg-chip');
 // [label, w, h, description] — the long side stays at 1920 so presets read like standard exports.
 const CANVAS_RATIOS = [['16:9', 1920, 1080, 'Standard'], ['1:1', 1080, 1080, 'Square'], ['9:16', 1080, 1920, 'Story'], ['4:5', 1080, 1350, 'Portrait']];
-for (const [label, w, h, desc] of CANVAS_RATIOS) {
-  const b = document.createElement('button');
-  b.textContent = label; b.title = `${desc} — ${w}×${h}`; b.dataset.w = w; b.dataset.h = h;
-  b.onclick = () => ed.resizeCanvas(w, h);
-  cvRatios.appendChild(b);
-}
 const cvApplySize = () => {
   const w = Math.round(+cvW.value), h = Math.round(+cvH.value);
   if (w > 0 && h > 0 && w <= 8000 && h <= 8000) ed.resizeCanvas(w, h);
@@ -3837,11 +3835,7 @@ function refreshCanvasSection() {
   const W = ed.W, H = ed.H;
   if (document.activeElement !== cvW) cvW.value = W;
   if (document.activeElement !== cvH) cvH.value = H;
-  let match = null;
-  cvRatios.querySelectorAll('button').forEach((b, i) => {
-    const on = Math.abs(W / H - b.dataset.w / b.dataset.h) < 0.005;
-    b.dataset.on = String(on); if (on && !match) match = CANVAS_RATIOS[i];
-  });
+  const match = CANVAS_RATIOS.find(([, w, h]) => Math.abs(W / H - w / h) < 0.005);
   cvRatioLabel.textContent = match ? `${match[0]} ${match[3]}` : 'Custom';
   const bg = ed.canvasBackground();
   cvBg.value = bg.color;
@@ -3863,6 +3857,16 @@ document.getElementById('cv-w-ico').innerHTML = iconSVG('width', 17);
 document.getElementById('cv-h-ico').innerHTML = iconSVG('height', 17);
 frameAddBtn.innerHTML = iconSVG('plus', 15);
 frameDelBtn.innerHTML = iconSVG('trash', 14);
+const framePresetsEl = document.getElementById('frame-presets');
+framePresetsEl.innerHTML = FRAME_PRESETS.map(([group, items]) => `<details><summary>${group}</summary>${items.map(([n, w, h]) =>
+  `<button type="button" data-name='${n}' data-w="${w}" data-h="${h}">${n}<span>${w}×${h}</span></button>`).join('')}</details>`).join('');
+framePresetsEl.onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  // a preset resizes the frame being worked on; a new one is only made if the page somehow has none
+  const list = ed.frameList(), cur = list.find(f => f.active), size = { width: +b.dataset.w, height: +b.dataset.h };
+  const name = frameNameFor(b.dataset.name, cur ? cur.name : 'Frame', list.filter(f => f !== cur).map(f => f.name));
+  if (cur) ed.resizeCanvas(size.width, size.height, { name }); else ed.addFrame({ name, ...size });
+};
 function renderFrames() {
   const list = ed.frameList(), cur = list.find(f => f.active);
   if (document.activeElement !== frameNameEl) frameNameEl.value = cur ? cur.name : '';
@@ -3880,7 +3884,17 @@ frameDelBtn.onclick = () => {
   if (n && !confirm('Delete \u201c' + c.name + '\u201d and its ' + n + ' layer' + (n === 1 ? '' : 's') + '?')) return;
   ed.removeFrame(c.id);
 };
-ed.on('frames', () => { renderFrames(); renderLayers(false); });
+const layoutGuides = mountLayoutGuides(document.getElementById('layout-guides'), { get: () => ed.frameGuides(), set: (g) => ed.setFrameGuides(g) });
+mountAutoLayout(document.getElementById('auto-layout'), { get: () => ed.autoLayoutInfo(), set: (p) => ed.setAutoLayout(p), add: () => ed.addAutoLayout(), remove: () => ed.removeAutoLayout(), setChild: (c) => ed.setAutoLayoutChild(c), suggest: () => ed.suggestAutoLayout(), preview: (w) => ed.previewAutoLayout(w), canvas: ed.fc });
+// while a layer is dragged over an auto layout frame, the Layers list shows where it will land
+ed.on('aldrop', (at) => {
+  document.querySelectorAll('.layer[data-aldrop]').forEach((r) => { delete r.dataset.aldrop; });
+  const row = (id) => id && document.querySelector(`.layer[data-id="${id}"]`);
+  if (!at) return;
+  const [el, side] = row(at.after) ? [row(at.after), 'below'] : row(at.before) ? [row(at.before), 'above'] : [row(at.frame), 'below'];
+  if (el) el.dataset.aldrop = side;
+});
+ed.on('frames', () => { renderFrames(); layoutGuides.sync(); renderLayers(false); });
 renderFrames();
 
 /* Type/Status strip pinned under the Properties tab — only with a selection, only on that tab. */
@@ -4154,7 +4168,7 @@ panel.addEventListener('click', e => {
   if (head) {
     const fid = head.dataset.frame;
     if (e.target.closest('[data-fact=fold]')) { if (_collapsedFrames.has(fid)) _collapsedFrames.delete(fid); else _collapsedFrames.add(fid); renderLayers(false); }
-    else ed.activateFrame(fid);
+    else ed.activateFrame(fid, { select: true });
     return;
   }
   const row = e.target.closest('.layer'); if (!row) return;
@@ -5797,70 +5811,23 @@ new MutationObserver(muts => {
   }
 }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['title'] });
 </script>
-<div id="capstudio-view" hidden>
-  <div id="capstudio-down" hidden><div>
-    <p style="font-size:15px;margin:0 0 6px;color:#fafafa">CapStudio isn't running</p>
-    <p style="margin:0">Start it with <code>npm run dev</code> (serves <code id="capstudio-url"></code>), then retry.</p>
-    <button id="capstudio-retry">Retry</button>
-  </div></div>
-</div>
 <script>
-/* App menu on the logo: Editor (this page), Video editor (CapStudio /edit), Caption studio (CapStudio
-   /index.html). CapStudio's address: ?capstudio=<url>; else this site itself when it answers /api/health
-   (npm run dev and the deployed site, both deploy/site_app.py); else the address in apps/demo/capstudio.json (a static host such as Netlify, see scripts/netlify-build.mjs); else http://localhost:8000/ (npm run capstudio on its own). Each CapStudio
-   page gets its own frame, created the first time it's opened and kept, so switching keeps work in both.
-   The chosen app is kept in the URL hash (#video / #captions; old #capstudio = captions). */
+/* App menu on the logo: Editor (this page), Video editor (/edit), Caption studio (/index.html). Each is its
+   own page of this site (?capstudio=<url> points at another copy). This editor autosaves as the page is left. */
 (() => {
-  const param = new URLSearchParams(location.search).get('capstudio');
-  let baseP = null;
-  // A static host (Netlify) can't run CapStudio's server, so its build writes capstudio.json with the address
-  // of CapStudio running elsewhere (scripts/netlify-build.mjs); absent on the all-in-one server and locally.
-  const configured = () => fetch('/apps/demo/capstudio.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
-    .then(j => (j && typeof j.url === 'string' && j.url ? j.url : null)).catch(() => null);
-  const findBase = () => baseP || (baseP = param ? Promise.resolve(param)
-    : configured().then(u => u || fetch('/api/health', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null))
-      .then(j => (j && 'engine' in j ? location.origin + '/' : 'http://localhost:8000/'))
-      .catch(() => 'http://localhost:8000/')));
-  // ?embed=1: CapStudio hides its own logo and Captions | Editor switch — this menu does that job.
-  // &theme=: CapStudio follows this editor's light/dark mode — on load here, then live on each toggle (below).
-  const mode = () => document.documentElement.dataset.mode === 'light' ? 'light' : 'dark';
-  const page = (path, base) => { const u = new URL(path, base); u.searchParams.set('embed', '1'); u.searchParams.set('theme', mode()); return u.href; };
-  const PAGES = { video: { path: 'edit', title: 'Video editor' }, captions: { path: 'index.html', title: 'Caption studio' } };
-  const view = document.getElementById('capstudio-view'), down = document.getElementById('capstudio-down');
-  const btn = document.getElementById('app-menu-btn'), pop = document.getElementById('app-menu-pop'), cur = document.getElementById('app-menu-cur');
+  const base = new URL(new URLSearchParams(location.search).get('capstudio') || '/', location.href);
+  const PAGES = { video: 'edit', captions: 'index.html' };
+  const go = (app) => location.assign(new URL(PAGES[app], base).href);
+  const old = location.hash.slice(1) === 'capstudio' ? 'captions' : location.hash.slice(1);   // old #video / #captions links
+  if (PAGES[old]) return go(old);
+  const btn = document.getElementById('app-menu-btn'), pop = document.getElementById('app-menu-pop');
   const items = [...pop.querySelectorAll('[data-app]')];
-  const frames = {};
-  let app = 'editor';
-  const load = async () => {
-    const pg = PAGES[app]; if (!pg) return;
-    const which = app, base = await findBase();
-    document.getElementById('capstudio-url').textContent = base;
-    down.hidden = true;
-    try { await fetch(base, { mode: 'no-cors', cache: 'no-store' }); }
-    catch (e) { if (app === which) down.hidden = false; return; }
-    if (!frames[which]) {
-      const f = frames[which] = document.createElement('iframe');
-      f.title = pg.title;
-      f.allow = 'clipboard-read; clipboard-write; fullscreen; autoplay';
-      f.src = page(pg.path, base);
-      view.prepend(f);
-    }
-    for (const [k, f] of Object.entries(frames)) f.hidden = k !== app;
-  };
-  const show = (next) => {
-    app = PAGES[next] ? next : 'editor';
-    document.body.dataset.app = app;
-    items.forEach(i => i.setAttribute('aria-checked', String(i.dataset.app === app)));
-    cur.textContent = PAGES[app] ? '· ' + PAGES[app].title : '';
-    view.hidden = !PAGES[app];
-    if (PAGES[app]) load();
-    history.replaceState(null, '', PAGES[app] ? '#' + app : location.pathname + location.search);
-  };
+  items.forEach(i => i.setAttribute('aria-checked', String(i.dataset.app === 'editor')));
   const close = (focus) => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (focus) btn.focus(); };
-  const open = () => { pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); (items.find(i => i.dataset.app === app) || items[0]).focus(); };
+  const open = () => { pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); items[0].focus(); };
   btn.addEventListener('click', () => (pop.hidden ? open() : close()));
   btn.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); open(); } });
-  items.forEach(i => i.addEventListener('click', () => { show(i.dataset.app); close(true); }));
+  items.forEach(i => i.addEventListener('click', () => { close(true); if (PAGES[i.dataset.app]) go(i.dataset.app); }));
   pop.addEventListener('keydown', (e) => {
     const k = items.indexOf(document.activeElement);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(k + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
@@ -5868,14 +5835,6 @@ new MutationObserver(muts => {
     e.stopPropagation();   // menu keys must not reach the editor's tool shortcuts
   });
   document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !e.target.closest('.app-menu')) close(); });
-  window.addEventListener('blur', () => close());   // a click inside a CapStudio frame
-  document.getElementById('capstudio-retry').addEventListener('click', load);
-  new MutationObserver(() => findBase().then(base => {
-    const origin = new URL(base, location.href).origin;
-    Object.values(frames).forEach(f => { try { f.contentWindow.postMessage({ type: 'canvasmith:theme', mode: mode() }, origin); } catch (e) { } });
-  })).observe(document.documentElement, { attributes: true, attributeFilter: ['data-mode'] });
-  const h = location.hash.slice(1);
-  show(h === 'capstudio' ? 'captions' : h);
 })();
 </script>
 </body>

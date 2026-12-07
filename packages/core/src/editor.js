@@ -7,6 +7,9 @@
    Everything a UI needs is events + methods — no DOM of its own, no framework, no globals.
    The React package and the vanilla demo are both thin shells over exactly this class. */
 
+import { drawLayoutGuides, normalizeGuides } from './layout-guides.js';
+import { AL_BG, applyAutoLayout, guessFlow, isAutoLayout, normalizeAutoLayout, relayoutAll, sizeOf, installAutoLayoutRender, suggestRows } from './auto-layout.js';
+import { installAutoLayoutCanvas } from './auto-layout-canvas.js';
 import { PaintEngine, PAINT_TOOLS, renderObjectsFlat } from './engine.js';
 import { History } from './history.js';
 import {
@@ -317,7 +320,7 @@ export class Editor {
     };
     this.fc._renderOverlay = (ctx) => {
       if (!this.fc.interactive) return;
-      if (!this._voidColor) { this._drawFrameLabels(ctx); return; }
+      if (!this._voidColor) { this._drawFrameLabels(ctx); this._drawAutoLayoutChrome(ctx); this._drawAutoLayoutGuides?.(ctx); return; }
       const v = this.fc.viewportTransform;
       ctx.save();
       // Everything outside the artboard, in STAGE (untransformed) space — cheaper and simpler
@@ -338,6 +341,8 @@ export class Editor {
       ctx.fillRect(0, 0, this.fc.width, this.fc.height);
       ctx.restore();
       this._drawFrameLabels(ctx);
+      this._drawAutoLayoutChrome(ctx);
+      this._drawAutoLayoutGuides?.(ctx);
     };
     // Themed selection handles + outline instead of Fabric's stock squares and faint light-blue
     // border — applied per-object on 'object:added' rather than mutating the shared
@@ -2746,16 +2751,39 @@ export class Editor {
 
   /* ── history ──────────────────────────────────────────────────────────────────────────── */
   _bindModified() {
+    installAutoLayoutRender(this.fabric);
+    installAutoLayoutCanvas(this);
+    this._newId = uid;
+    this._cloneProps = EXTRA;
     this.fc.on('object:modified', (opt) => this._onModified(opt));
     this.fc.on('object:moving', (opt) => { this._axisLock(opt); this._altDupSpawn(opt && opt.target); });
     // Option/Alt+Shift+drag: Shift normally adds the clicked layer to (or drops it from) the
     // selection on mouse-down; with Option held it's the axis lock instead, so the grab drags.
     const shouldGroup = this.fc._shouldGroup.bind(this.fc);
     this.fc._shouldGroup = (e, t) => !(e && e.altKey && this.tool === 'select') && shouldGroup(e, t);
-    // Frame labels: click one to make that frame the working frame (view stays where it is).
+    // Frames, as in Figma: press a frame's name or any empty spot inside it to select it (and make it
+    // the working frame); dragging from there moves it with its layers. A press on a layer or on the
+    // canvas outside every frame lets go. Shift+drag inside a frame is still a selection box.
     this.fc.on('mouse:down', (opt) => {
-      if (this.tool !== 'select' || this._frames.length < 2 || !opt || !opt.e) return;
-      const sp = this.fc.getPointer(opt.e, true), hit = this._frameLabelAt(sp);
+      if (this.tool !== 'select' || this._frames.length < 2 || !opt || !opt.e) { this._frameSelected = null; return; }
+      // a right-click (or Ctrl-click on a Mac) opens the menu; Space pans; path and perspective editing
+      // own the pointer: none of these may grab a frame
+      const mac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
+      if (opt.button === 3 || opt.e.button === 2 || (mac && opt.e.ctrlKey) || this._spaceDown || this._pathEdit || this._persp) return;
+      const sp = this.fc.getPointer(opt.e, true), empty = !opt.target || opt.target.role === 'bg';
+      let hit = this._frameLabelAt(sp);
+      if (!hit && empty && !opt.e.shiftKey) {
+        // a locked layer isn't "empty space": pressing it must not drag the frame it sits in
+        const p = this.fc.getPointer(opt.e);
+        const locked = this.fc.getObjects().some(o => {
+          if (!o.locked || o.visible === false || o.role === 'bg' || o.role === 'adjustment') return false;
+          const b = o.getBoundingRect(true, true);
+          return p.x >= b.left && p.x <= b.left + b.width && p.y >= b.top && p.y <= b.top + b.height;
+        });
+        if (!locked) hit = this._frameAt(p);
+      }
+      this._frameSelected = hit ? hit.id : null;
+      this.fc.requestRenderAll();
       if (!hit) return;
       this.fc._groupSelector = null;      // the marquee that mouse-down just began would be stale after the re-origin
       this._frameDragStart(hit.id, sp);   // a plain click activates; a drag moves the frame (see _frameDragEnd)
@@ -2904,6 +2932,9 @@ export class Editor {
     t.setCoords();
   }
   _onModified(opt) {
+    // reorder / drag in or out of a frame; an Option-drag's copy is settled there too
+    const dup = this._altDup && !this._altDup.sel && opt?.target && this._altDup.id === opt.target.id ? this._altDup : null;
+    if (opt && opt.target && this._autoLayoutDrop?.(opt.target, dup)) { this._altDup = null; return; }
     const armed = this._altDup; this._altDup = null;
     const target = opt && opt.target;
     if (armed && armed.spawned) {
@@ -2970,7 +3001,9 @@ export class Editor {
     this._syncHitAreas();
     this._selUndo = []; this._selRedo = [];   // a document edit starts a fresh selection run
     this._selLast = this.selection ? JSON.parse(JSON.stringify(this.selection)) : null;
-    if (this.history.push(this._withIsoRestored(() => serialize(this.fc, this.W, this.H, this._frameMeta())))) {
+    // auto layout groups re-arrange here, with every member back inside its group
+    if (this.history.push(this._withIsoRestored(() => { relayoutAll(this.fabric, this.fc.getObjects()); return serialize(this.fc, this.W, this.H, this._frameMeta()); }))) {
+      this.fc.requestRenderAll();
       this._emit('history', this.history.depth());
       this._emit('change', { label });
     }
@@ -3051,7 +3084,7 @@ export class Editor {
     const inMulti = (o) => !!multi && multi.includes(o);
     // A member entered by double-click (see _enterMember) sits on the canvas while it's being
     // edited; the panel still shows it at its place inside its group — the document's real tree.
-    const vkids = (g) => this._isoKids(g);
+    const vkids = (g) => this._isoKids(g).filter(c => c.role !== AL_BG);
     const hasFocused = (g) => vkids(g).some(c => c === active || (isContainerGroup(c) && hasFocused(c)));
     const entry = (o, i, parent) => {
       const kids = isContainerGroup(o) ? vkids(o) : null;
@@ -3181,7 +3214,7 @@ export class Editor {
     const kids = g.getObjects();
     for (let i = kids.length - 1; i >= 0; i--) {
       const c = kids[i];
-      if (c.visible === false || c.locked) continue;
+      if (c.visible === false || c.locked || c.role === AL_BG) continue;
       const q = u.transformPoint(local, u.invertTransform(c.calcOwnMatrix()));
       const w = (c.width || 0) + (c.strokeWidth || 0), h = (c.height || 0) + (c.strokeWidth || 0);
       if (Math.abs(q.x) <= w / 2 && Math.abs(q.y) <= h / 2) return c;
@@ -3589,6 +3622,8 @@ export class Editor {
   }
   duplicateSelection() {
     const a = this.fc.getActiveObject(); if (!a) return null;
+    const inside = this.duplicateInAutoLayout?.();
+    if (inside) return inside;
     if (a.type !== 'activeSelection') return this.duplicateLayer(a.id);
     return Promise.resolve(this.copySelection()).then(() => this.pasteClipboard());
   }
@@ -4876,10 +4911,209 @@ export class Editor {
   ungroupSelection() {
     const a = this.fc.getActiveObject();
     if (!a || a.type !== 'group') return { status: 'error', reason: 'need_group' };
+    if (a.al) { const bg = a._objects.find(o => o.role === AL_BG); if (bg) a.removeWithUpdate(bg); delete a.al; }
     a.toActiveSelection();
     this.fc.requestRenderAll();
     this.commit('ungroup');
     return { status: 'ok' };
+  }
+
+  /* ── auto layout (see auto-layout.js) ───────────────────────────────────────────────────── */
+  /* Wraps the selected layers in an auto layout group, or turns a plain selected group into one. */
+  addAutoLayout() {
+    const a = this.fc.getActiveObject();
+    if (!a) return { status: 'error', reason: 'need_selection' };
+    if (isAutoLayout(a)) return { status: 'ok' };
+    if (this._isoEntry(a) || a.role === 'bg' || a.role === 'adjustment' || a.locked) return { status: 'error', reason: 'unsupported' };
+    const plain = isContainerGroup(a);
+    const members = a.type === 'activeSelection' ? a.getObjects().slice() : plain ? a._objects.slice() : [a];
+    if (members.some(o => o.role === 'bg' || o.role === 'adjustment')) return { status: 'error', reason: 'unsupported' };
+    if (a.type === 'activeSelection') this.fc.discardActiveObject();
+    const old = plain ? this._dissolveGroup(a) : null;
+    const g = this._wrapAutoLayout(members, old ? { id: a.id, name: a.renamed ? a.name : null } : {});
+    old?.restore(g);
+    this.fc.setActiveObject(g);
+    this.fc.requestRenderAll();
+    this.commit('add-auto-layout');
+    return { status: 'ok' };
+  }
+  /* Takes a plain group apart ahead of wrapping its members; `restore(g)` gives the new group the old
+     one's place in the stack and the settings that belonged to the group itself. */
+  _dissolveGroup(a) {
+    const index = this.fc.getObjects().indexOf(a);
+    const look = {};
+    for (const k of ['opacity', 'globalCompositeOperation', 'shadow', 'clipPath', 'visible']) look[k] = a[k];
+    a.toActiveSelection();
+    this.fc.discardActiveObject();
+    return { restore: (g) => { g.set(look); this.fc.moveTo(g, index); g.dirty = true; } };
+  }
+  /* Puts top-level layers into a new auto layout group where they are. `settings` override the guess. */
+  _wrapAutoLayout(members, { id, name, ...settings } = {}) {
+    const F = this.fabric;
+    const boxes = members.map(o => o.getBoundingRect(true, true));
+    const flow = guessFlow(boxes, settings.dir);
+    const at = Math.max(...members.map(o => this.fc.getObjects().indexOf(o))) - members.length + 1;
+    members.forEach(o => this.fc.remove(o));
+    const ordered = flow.order.map(i => members[i]);
+    const left = Math.min(...boxes.map(b => b.left)), top = Math.min(...boxes.map(b => b.top));
+    const right = Math.max(...boxes.map(b => b.left + b.width)), bottom = Math.max(...boxes.map(b => b.top + b.height));
+    const al = normalizeAutoLayout({ dir: flow.dir, gap: flow.gap, alignX: 0, alignY: 0, ...settings });
+    const bg = new F.Rect({ left: left - al.padding.l, top: top - al.padding.t, width: right - left + al.padding.l + al.padding.r,
+      height: bottom - top + al.padding.t + al.padding.b, fill: 'rgba(0,0,0,0)', strokeWidth: 0 });
+    bg.set({ role: AL_BG, name: 'Background', id: uid() });
+    const g = new F.Group([bg, ...ordered], { strokeWidth: 0 });
+    g.set({ id: id || uid(), role: 'group', name: name || 'Auto layout', renamed: true, al });
+    this.fc.insertAt(g, Math.max(0, at), false);
+    applyAutoLayout(F, g);
+    return g;
+  }
+  /* Several layers at once: each row of them becomes a horizontal frame, and the rows a vertical one. */
+  suggestAutoLayout() {
+    const a = this.fc.getActiveObject();
+    if (!a) return { status: 'error', reason: 'need_selection' };
+    if (this._isoEntry(a) || a.role === 'bg' || a.role === 'adjustment' || a.locked) return { status: 'error', reason: 'unsupported' };
+    const plain = isContainerGroup(a) && !a.al;
+    const members = a.type === 'activeSelection' ? a.getObjects().slice() : plain ? a._objects.slice() : null;
+    if (!members || members.length < 2 || members.some(o => o.role === 'bg' || o.role === 'adjustment')) return this.addAutoLayout();
+    this.fc.discardActiveObject();
+    const old = plain ? this._dissolveGroup(a) : null;
+    const rows = suggestRows(members.map(o => o.getBoundingRect(true, true)));
+    if (rows.length < 2 || rows.every(r => r.length < 2)) {
+      const g = this._wrapAutoLayout(members);
+      old?.restore(g);
+      this.fc.setActiveObject(g);
+    } else {
+      const bare = { padding: { t: 0, r: 0, b: 0, l: 0 } };
+      const parts = rows.map(r => (r.length > 1 ? this._wrapAutoLayout(r.map(i => members[i]), { ...bare, dir: 'row' }) : members[r[0]]));
+      const g = this._wrapAutoLayout(parts, { dir: 'column' });
+      old?.restore(g);
+      this.fc.setActiveObject(g);
+    }
+    this.fc.requestRenderAll();
+    this.commit('suggest-auto-layout');
+    return { status: 'ok' };
+  }
+  /* "Showing" guides while the panel's size menus or limit fields are hovered. */
+  previewAutoLayout(what) { if (this._alPreview !== what) { this._alPreview = what; this.fc.requestRenderAll(); } }
+  /* Back to a plain group: the members stay where the layout put them. */
+  removeAutoLayout() {
+    const a = this.fc.getActiveObject();
+    if (!isAutoLayout(a)) return { status: 'error', reason: 'need_auto_layout' };
+    const bg = a._objects.find(o => o.role === AL_BG);
+    if (bg && !a.al.fill) a.removeWithUpdate(bg);   // a visible background stays as an ordinary rectangle
+    else if (bg) bg.set({ role: 'shape' });
+    delete a.al;
+    if (a.name === 'Auto layout') a.name = 'Group';
+    a.dirty = true;
+    this.fc.requestRenderAll();
+    this.commit('remove-auto-layout');
+    return { status: 'ok' };
+  }
+  /* null: nothing to lay out. {al:null}: the selection can be wrapped. Else the settings and current size.
+     `child` is set while the selection is a member of an auto layout frame (it can Fill). */
+  autoLayoutInfo() {
+    const a = this.fc.getActiveObject();
+    if (!a || a.role === 'bg' || a.role === 'adjustment' || a.locked || this.tool !== 'select') return null;
+    const entry = this._isoEntry(a), child = entry && isAutoLayout(entry.parent) ? { fillW: a.alW === 'fill', fillH: a.alH === 'fill', absolute: !!a.alAbsolute,
+      grid: entry.parent.al.dir === 'grid', colSpan: a.alColSpan || 1, rowSpan: a.alRowSpan || 1, pin: { h: 'start', v: 'start', ...a.alPin } } : null;
+    const suggest = !entry && (a.type === 'activeSelection' || (isContainerGroup(a) && !a.al));
+    const size = a.type === 'activeSelection' ? { w: a.width, h: a.height } : sizeOf(a);
+    if (!isAutoLayout(a)) return entry && !child ? null : { id: a.id, al: null, child, suggest, ...size };
+    return { id: a.id, al: normalizeAutoLayout(a.al), child, w: a.width * Math.abs(a.scaleX || 1), h: a.height * Math.abs(a.scaleY || 1) };
+  }
+  /* Re-arranges without a history step (live while a canvas bar is dragged). */
+  _applyAutoLayout(g, patch) {
+    g.al = normalizeAutoLayout({ ...g.al, ...patch });
+    applyAutoLayout(this.fabric, g);
+  }
+  setAutoLayout(patch) {
+    const a = this.fc.getActiveObject();
+    if (!isAutoLayout(a)) return false;
+    this._applyAutoLayout(a, patch);
+    this.fc.requestRenderAll();
+    this.commit('auto-layout');
+    return true;
+  }
+  /* Settings of the selected member of an auto layout frame: {fillW, fillH, absolute, pin, colSpan, rowSpan}. */
+  setAutoLayoutChild({ fillW, fillH, absolute, pin, colSpan, rowSpan }) {
+    let a = this.fc.getActiveObject();
+    const entry = a && this._isoEntry(a);
+    if (!entry || !isAutoLayout(entry.parent)) return false;
+    // filling the width means re-wrapping, which only box text does
+    if (fillW && (a.type === 'i-text' || a.type === 'text')) {
+      const box = new this.fabric.Textbox(a.text, { ...a.toObject(EXTRA), type: 'textbox', width: a.width });
+      this.fc._objects.splice(this.fc._objects.indexOf(a), 1, box);
+      this.fc._objectsToRender = undefined;
+      box.canvas = this.fc; box.setCoords();
+      entry.obj = box;
+      this._isoBusy = true; this.fc._activeObject = box; this._isoBusy = false;
+      a = box;
+    }
+    if (fillW !== undefined) { if (fillW) a.alW = 'fill'; else delete a.alW; }
+    if (fillH !== undefined) { if (fillH) a.alH = 'fill'; else delete a.alH; }
+    // "Ignore auto layout": out of the flow but still inside the frame, where it is
+    if (absolute !== undefined) { if (absolute) { a.alAbsolute = true; delete a.alW; delete a.alH; } else delete a.alAbsolute; }
+    if (pin) a.alPin = { h: pin.h, v: pin.v };
+    if (colSpan !== undefined) a.alColSpan = Math.max(1, Math.round(colSpan) || 1);
+    if (rowSpan !== undefined) a.alRowSpan = Math.max(1, Math.round(rowSpan) || 1);
+    this.commit('auto-layout');
+    this.fc.requestRenderAll();
+    return true;
+  }
+  /* On screen only: the size label under a selected auto layout group, and a dotted outline round the
+     parent while one of its members is being edited. */
+  _drawAutoLayoutChrome(ctx) {
+    const a = this.fc.getActiveObject();
+    if (!a) return;
+    const v = this.fc.viewportTransform, F = this.fabric;
+    const box = (o) => { const c = o.getCoords(true, true).map(p => F.util.transformPoint(p, v)); const xs = c.map(p => p.x), ys = c.map(p => p.y); return { x: Math.min(...xs), y: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys) }; };
+    const parent = this._isoEntry(a)?.parent;
+    ctx.save();
+    if (isAutoLayout(parent)) {
+      const m = parent.calcTransformMatrix(), w = parent.width / 2, h = parent.height / 2;
+      ctx.beginPath();
+      [[-w, -h], [w, -h], [w, h], [-w, h]].forEach(([x, y], i) => { const p = F.util.transformPoint(F.util.transformPoint({ x, y }, m), v); ctx[i ? 'lineTo' : 'moveTo'](p.x, p.y); });
+      ctx.closePath();
+      ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.strokeStyle = this.accent; ctx.stroke();
+    }
+    // a constrained member: a dotted line to each edge (or the middle) it's pinned to
+    if (parent && a.alAbsolute && isAutoLayout(parent)) {
+      const m = parent.calcTransformMatrix(), pin = { h: 'start', v: 'start', ...a.alPin };
+      const c = F.util.transformPoint(a.getCenterPoint(), F.util.invertTransform(m)), s = sizeOf(a);
+      const at = (x, y) => F.util.transformPoint(F.util.transformPoint({ x, y }, m), v);
+      const line = (p, q) => { ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); };
+      ctx.setLineDash([2, 3]); ctx.strokeStyle = '#ff4fa3'; ctx.lineWidth = 1;
+      const hx = pin.h === 'end' ? parent.width / 2 : pin.h === 'center' ? 0 : -parent.width / 2;
+      const vy = pin.v === 'end' ? parent.height / 2 : pin.v === 'center' ? 0 : -parent.height / 2;
+      line(at(c.x + (pin.h === 'end' ? s.w / 2 : pin.h === 'center' ? 0 : -s.w / 2), c.y), at(hx, c.y));
+      line(at(c.x, c.y + (pin.v === 'end' ? s.h / 2 : pin.v === 'center' ? 0 : -s.h / 2)), at(c.x, vy));
+      ctx.setLineDash([]);
+    }
+    // every selected member of a frame gets a size label; a grid member also its span
+    if (parent && isAutoLayout(parent) && !isAutoLayout(a)) {
+      const b = box(a), s = sizeOf(a);
+      const part = (n, fill) => (fill ? `Fill (${Math.round(n)})` : String(Math.round(n)));
+      const span = parent.al.dir === 'grid' && !a.alAbsolute ? `   ${a.alColSpan || 1} × ${a.alRowSpan || 1}` : '';
+      this._drawSizeLabel(ctx, b, `${part(s.w, a.alW === 'fill')} × ${part(s.h, a.alH === 'fill')}${span}`);
+    }
+    if (isAutoLayout(a)) {
+      const b = box(a), al = a.al;
+      // its name above, and square corner handles drawn by fabric below
+      ctx.font = '600 11px Inter, -apple-system, system-ui, sans-serif';
+      ctx.fillStyle = this.accent; ctx.textBaseline = 'alphabetic';
+      ctx.fillText(a.name || 'Auto layout', b.x, b.y - 7);
+      const side = (n, mode, fill) => (fill && parent ? `Fill (${Math.round(n)})` : `${Math.round(n)}${mode === 'hug' ? ' Hug' : ''}`);
+      const text = `${side(a.width * Math.abs(a.scaleX || 1), al.sizeW, a.alW === 'fill')} × ${side(a.height * Math.abs(a.scaleY || 1), al.sizeH, a.alH === 'fill')}`;
+      this._drawSizeLabel(ctx, b, text);
+    }
+    ctx.restore();
+  }
+  _drawSizeLabel(ctx, b, text) {
+    ctx.font = '600 11px Inter, -apple-system, system-ui, sans-serif';
+    const tw = ctx.measureText(text).width + 12, x = (b.x + b.r) / 2 - tw / 2, y = b.b + 8;
+    ctx.fillStyle = this.accent; ctx.fillRect(x, y, tw, 18);
+    ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(text, x + 6, y + 9.5);
+    ctx.textBaseline = 'alphabetic';
   }
 
   /* ── flip / numeric transform on the active object ──────────────────────────────────────
@@ -5187,9 +5421,16 @@ export class Editor {
      LOGICAL resize: W/H are the artboard's own size, independent of fc's own DOM dimensions
      (which stay whatever the host's stage measures them at — see the constructor comment). The
      'resize' event below is the host's cue to re-fit its viewport transform around the new W/H. */
-  resizeCanvas(width, height, { anchor = 'center' } = {}) {
+  resizeCanvas(width, height, { anchor = 'center', name } = {}) {
     const w = Math.max(1, Math.round(width)), h = Math.max(1, Math.round(height));
-    if (w === this.W && h === this.H) return;
+    // `name` renames the working frame in the same history step (applying a frame size preset)
+    const frame = this._frames.find(x => x.id === this._frameActive);
+    const renamed = !!(name && frame && name !== frame.name);
+    if (w === this.W && h === this.H) {
+      if (renamed) this.renameFrame(frame.id, name);
+      return;
+    }
+    if (renamed) frame.name = name;
     // With several frames only THIS frame's own layers re-centre; the others stay put, and
     // neighbours to the right/below slide (with their layers) so the gap to them is preserved.
     const multi = this._frames.length > 1, oldW = this.W, oldH = this.H;
@@ -5225,6 +5466,7 @@ export class Editor {
     this._chosenSize = true;   // an explicit size: opening an image into the empty page keeps it (see openImage)
     this.fc.renderAll();
     this.commit('resize-canvas');
+    if (renamed) this._emit('frames', this.frameList());
     this._emit('resize', { width: w, height: h });
   }
 
@@ -5520,8 +5762,8 @@ export class Editor {
   _frameMeta() {
     return {
       frames: this._frames.map(f => f.id === this._frameActive
-        ? { id: f.id, name: f.name, x: 0, y: 0, w: this.W, h: this.H }
-        : { id: f.id, name: f.name, x: f.x, y: f.y, w: f.w, h: f.h, bg: typeof f.bg === 'string' ? f.bg : null }),
+        ? { id: f.id, name: f.name, x: 0, y: 0, w: this.W, h: this.H, guides: f.guides }
+        : { id: f.id, name: f.name, x: f.x, y: f.y, w: f.w, h: f.h, bg: typeof f.bg === 'string' ? f.bg : null, guides: f.guides }),
       active: this._frameActive,
       org: { x: this._org.x, y: this._org.y },
     };
@@ -5549,6 +5791,18 @@ export class Editor {
     }
     this._emit('frames', this.frameList());
   }
+  /* Layout guides of the working frame (see layout-guides.js): on screen only, saved and undone with it. */
+  frameGuides() { return normalizeGuides(this._frames.find(f => f.id === this._frameActive)?.guides); }
+  setFrameGuides(guides) {
+    const f = this._frames.find(x => x.id === this._frameActive);
+    if (!f) return false;
+    f.guides = normalizeGuides(guides);
+    this.fc.requestRenderAll();
+    this.commit('layout-guides');
+    this._emit('frames', this.frameList());
+    return true;
+  }
+
   /* Union of every frame, scene coordinates — what a host frames for "fit all frames". */
   frameBounds() {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -5621,7 +5875,13 @@ export class Editor {
   /* Makes `id` the working frame. `fit` also asks the host to re-frame the view on it (the
      'resize' event hosts already answer with fit-to-screen); a click on a frame's label leaves the
      view alone, like Figma. */
-  activateFrame(id, { fit = false } = {}) {
+  /* `select` (the Layers panel's frame rows) also selects the frame, so it can be dragged at once. */
+  activateFrame(id, { fit = false, select = false } = {}) {
+    if (select && this._frames.some(x => x.id === id)) {
+      this.fc.discardActiveObject();
+      this._frameSelected = id;
+      this.fc.requestRenderAll();
+    }
     const f = this._frames.find(x => x.id === id);
     if (!f || id === this._frameActive) return false;
     this._switchFrame(f);
@@ -5720,6 +5980,7 @@ export class Editor {
     if (!d.moved && Math.hypot(sp.x - d.sp.x, sp.y - d.sp.y) < 4) return;   // a click, not a drag
     d.moved = true;
     const dx = (sp.x - d.sp.x) / d.z, dy = (sp.y - d.sp.y) / d.z, k = d.isActive ? -1 : 1;
+    d.dx = dx; d.dy = dy;
     d.items.forEach(it => { it.o.set({ left: it.l + k * dx, top: it.t + k * dy }); it.o.setCoords(); });
     d.frames.forEach(e => { e.f.x = e.x + k * dx; e.f.y = e.y + k * dy; });
     if (d.isActive) { const v = d.v0.slice(); v[4] += dx * d.z; v[5] += dy * d.z; this.fc.setViewportTransform(v); }
@@ -5730,6 +5991,9 @@ export class Editor {
     if (!d.moved) { this.activateFrame(d.id); return; }          // plain click on the label
     const f = this._frames.find(x => x.id === d.id);
     this._dropDocState();
+    // Dragging the working frame is done by moving everything ELSE the other way (it stays at 0,0):
+    // record that as a shift of the scene's origin, so undo puts the view back too.
+    if (d.isActive) { this._org.x -= d.dx; this._org.y -= d.dy; }
     if (f && f.id !== this._frameActive) this._switchFrame(f);   // the frame you moved becomes the working one
     this.fc.renderAll();
     this.commit('move-frame');
@@ -5747,6 +6011,7 @@ export class Editor {
     this._frames.forEach(f => {
       const r = this._frameRect(f), tl = F.util.transformPoint({ x: r.x, y: r.y }, v);
       const wpx = r.w * v[0];
+      drawLayoutGuides(ctx, f.guides, { x: tl.x, y: tl.y, w: r.w, h: r.h, k: v[0] });
       // Boundary: a solid accent outline on the working frame so it's obvious which one is
       // selected, a faint hairline on the rest. Drawn just OUTSIDE the edge so it never covers
       // the artwork, and in stage pixels so the line stays crisp at any zoom.
@@ -5764,6 +6029,15 @@ export class Editor {
       const tw = ctx.measureText(text).width;
       ctx.fillStyle = f.id === this._frameActive ? this.accent : '#918f8c';
       ctx.fillText(text, tl.x, tl.y - 7);
+      // corner handles mark a frame that's selected for dragging
+      if (f.id === this._frameSelected && this._frames.length > 1) {
+        ctx.save();
+        ctx.fillStyle = '#fff'; ctx.strokeStyle = this.accent; ctx.lineWidth = 1.5;
+        for (const [cx, cy] of [[0, 0], [wpx, 0], [0, r.h * v[3]], [wpx, r.h * v[3]]]) {
+          ctx.fillRect(tl.x + cx - 4, tl.y + cy - 4, 8, 8); ctx.strokeRect(tl.x + cx - 4, tl.y + cy - 4, 8, 8);
+        }
+        ctx.restore();
+      }
       this._frameLabels.push({ id: f.id, x: tl.x - 2, y: tl.y - 22, w: tw + 4, h: 20 });
     });
     ctx.restore();

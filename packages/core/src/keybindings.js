@@ -161,6 +161,8 @@ export function installKeybindings(editor, target = (typeof document !== 'undefi
 
     // Pixel-selection commands: select all (⌘A), invert (⌘⇧I) — mirror the reference editor's
     // shortcuts for the marquee/lasso/wand selection system (distinct from object selection).
+    // ⌃⇧A suggests a nested structure for the selection (Figma's key).
+    if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === 'KeyA' && editor.fc.getActiveObject()) { e.preventDefault(); editor.suggestAutoLayout(); return; }
     if (mod && key === 'a') { e.preventDefault(); editor.selectAll(); return; }
     if (mod && e.shiftKey && key === 'i') { e.preventDefault(); editor.invertSelection(); return; }
 
@@ -179,6 +181,12 @@ export function installKeybindings(editor, target = (typeof document !== 'undefi
     if ((e.key === ']' || e.key === '[') && editor.fc.getActiveObject()) {
       e.preventDefault();
       editor.arrangeSelection(e.key === ']' ? (mod ? 'up' : 'top') : (mod ? 'down' : 'bottom'));
+      return;
+    }
+    // ⇧A adds auto layout to the selection, ⌥⇧A removes it (Figma's keys). e.code: Option changes e.key on a Mac.
+    if (e.shiftKey && !mod && e.code === 'KeyA' && editor.fc.getActiveObject()) {
+      e.preventDefault();
+      if (e.altKey) editor.removeAutoLayout(); else editor.addAutoLayout();
       return;
     }
     // ⇧H / ⇧V flip, ⇧⌘H hide/show, ⇧⌘L lock/unlock the selection (Figma's keys).
@@ -233,6 +241,7 @@ export function installKeybindings(editor, target = (typeof document !== 'undefi
       const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
       if (!dx && !dy) return;
       e.preventDefault();
+      if (editor.moveInAutoLayout?.(dx, dy)) return;   // a member of an auto layout frame moves along its flow
       active.set({ left: (active.left || 0) + dx, top: (active.top || 0) + dy });
       active.setCoords();
       editor.fc.renderAll();
