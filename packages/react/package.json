@@ -1,6 +1,6 @@
 {
   "name": "@canvasmith/react",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Ready-made React UI (and framework-free mount()) for @canvasmith/core.",
   "type": "module",
   "main": "dist/index.js",
@@ -14,12 +14,12 @@
     "src"
   ],
   "peerDependencies": {
+    "fabric": "^5.3.0",
     "react": ">=18",
-    "react-dom": ">=18",
-    "fabric": "^5.3.0"
+    "react-dom": ">=18"
   },
   "dependencies": {
-    "@canvasmith/core": "0.1.0"
+    "@canvasmith/core": "0.1.2"
   },
   "license": "MIT",
   "repository": {
