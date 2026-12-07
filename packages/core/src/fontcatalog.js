@@ -3,7 +3,7 @@
    The list is a curated subset — any other family can still be added by exact name via addGoogleFont().
    Previews load lazily: one stylesheet per page of results, subset (`&text=`) to just the family
    names, so browsing costs a few KB per page rather than whole font files.
-   Includes every CapStudio caption family (apps/capstudio/scripts/fetch_fonts.py) so both tabs offer
+   Includes every CapStudio caption family (apps/demo/capstudio/fonts) so both tabs offer
    the same faces — keep the two lists in step when adding one there. */
 
 const RAW = {

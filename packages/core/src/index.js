@@ -24,6 +24,9 @@ export { EXTRA, serialize, restore, exportImage, addImageLayer, imageLayerName, 
 export { installAutosave, restoreSession, readSession, writeSession, clearSession, SESSION_KEY,
   discardToTrash, readDiscarded, clearDiscarded, restoreDiscarded, TRASH_KEY,
   exportProject, parseProject, loadProject } from './session.js';
+export { FRAME_PRESETS, frameNameFor } from './frame-presets.js';
+export { GUIDE_TYPES, normalizeGuide, normalizeGuides, guideBands, mountLayoutGuides } from './layout-guides.js';
+export { AL_BG, normalizeAutoLayout, computeAutoLayout, parsePadding, placeInGrid, suggestRows, guessFlow, isAutoLayout, mountAutoLayout } from './auto-layout.js';
 export { BOOLEAN_OPS, BOOLEAN_LABEL, setClipEngine, resetClipEngine, hasClipEngine, combinableReason, objectRings, combineRings } from './booleans.js';
 export { DocumentSet, installDocuments, DOCS_KEY, MAX_DOCS } from './docs.js';
 export { mountBlendPicker, blendThumb, blendThumbFrom, BLEND_GROUPS, BLEND_MODES } from './blendpicker.js';

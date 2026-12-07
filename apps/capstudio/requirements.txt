@@ -1,5 +1,0 @@
-fastapi==0.115.*
-uvicorn[standard]==0.32.*
-fonttools==4.*
-httpx==0.28.*
-itsdangerous==2.*

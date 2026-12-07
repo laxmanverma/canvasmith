@@ -4,6 +4,8 @@ dist/
 .DS_Store
 *.local.md
 .claude/worktrees/
-__pycache__/
-*.pyc
+
+
 netlify-dist/
+test/capstudio/node_modules/
+test/capstudio/media/

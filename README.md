@@ -123,7 +123,7 @@ keys server-side (see `adapters/ditto` for a real example); individuals can use 
 | `packages/core` | headless engine — zero dependencies beyond peer `fabric` |
 | `packages/react` | drop-in UI + framework-free `mount()` (standalone bundle includes React) |
 | `apps/demo` | vanilla-JS shell over the core: `npm run dev` → localhost:8901/ |
-| `apps/capstudio` | CapStudio: Video editor + Caption studio + their Python server (served together with the editor on one port) |
+| `apps/demo/capstudio` | CapStudio: Video editor + Caption studio, entirely in the browser (static pages served together with the editor) |
 | `plugins/bookmarklet` | "Edit in Canvasmith" from any site (works on auth-gated images) |
 | `plugins/browser-extension` | MV3 right-click → edit |
 | `plugins/claude-extension` | Claude Desktop Extension (`.mcpb`): the editor rendered inside the Claude conversation (MCP App) |
@@ -136,30 +136,26 @@ keys server-side (see `adapters/ditto` for a real example); individuals can use 
 
 ```bash
 npm install         # dev deps (react, for the standalone bundle)
-npm test            # core unit tests (node:test, no browser needed)
+npm test            # unit tests (node:test, no browser needed): core, and CapStudio's Groq/transcription code
 npm run build       # packages/react/dist/{index.js, standalone.js}
-npm run dev         # the WHOLE app on one port: http://localhost:8901/  (editor, Video editor, Caption studio, API)
+npm run dev         # the WHOLE app on one port: http://localhost:8901/  (editor, Video editor, Caption studio)
 npm run demo        # the editor alone, static (no CapStudio): http://localhost:8901/apps/demo/index.html
 ```
 
-`npm run dev` runs the same server as the deployed site (`deploy/site_app.py`), so local and live behave alike. The first run installs CapStudio's few Python packages (about 60 MB; needs Python 3 and ffmpeg) and starts in seconds. There is no speech model to download: captions are made by Groq, with a `GROQ_API_KEY` on the server or each visitor's own key via the Groq key button — nothing from Hugging Face and nothing cached on your machine. Pick another port with `PORT=9000 npm run dev`. CapStudio alone (its own app on :8000): `npm run capstudio`.
+`npm run dev` serves the same files, laid out the same way, as the deployed site (`scripts/serve-site.mjs`): plain static files, so there is nothing to install beyond `npm install`. Needs only Node and a modern browser; no Python, no ffmpeg, no server code. Captions are made by Groq, called straight from the page with each visitor's own free key (the **Groq key** button; kept in that browser, sent only to Groq). Pick another port with `PORT=9000 npm run dev`.
 
 ## Deploy
 
-One service serves the whole site from one address (Docker on Render, set up from `render.yaml`):
+The whole site is static, so any static host works. On Netlify, `netlify.toml` runs `scripts/netlify-build.mjs`, which assembles `netlify-dist`:
 
 | Path | What |
 |---|---|
 | `/` | Canvasmith editor (`apps/demo`, straight off `packages/core/src` — no build) |
-| `/index.html` | Caption studio (CapStudio, `apps/capstudio`) |
+| `/index.html` | Caption studio (CapStudio, `apps/demo/capstudio`) |
 | `/edit` | Video editor (CapStudio) |
-| `/api/...` | CapStudio's API |
+| `/fonts/`, `/panel/` | CapStudio's caption fonts, and the Premiere Pro / After Effects panel (its zip and install lines carry the site's own address: set `SITE_URL` if the host doesn't provide `URL`) |
 
-`deploy/site_app.py` is CapStudio's FastAPI app with the editor's files added in front; the root `Dockerfile` builds it. Set up once in Render with **New → Blueprint** on this repo. Captions run on Groq (the free plan has no room for the on-server speech model): either enter `GROQ_API_KEY` there for everyone, or leave it empty and each visitor adds their own free key with CapStudio's **Groq key** button (separate from the editor's Gemini key) (kept in their browser, sent with each request, never stored on the server). After that, every push to `main` redeploys. The editor's app menu finds CapStudio on the same address by itself.
-
-### Alternative: the editor on Netlify, CapStudio on Render
-
-Netlify only serves static files, so it can host the editor but not CapStudio's Python server. `netlify.toml` builds just the editor (`scripts/netlify-build.mjs` → `netlify-dist`, without the server code) and the editor opens the Video editor and Caption studio from CapStudio running on Render. Set its address in `CAPSTUDIO_URL` (in `netlify.toml`, or Netlify's Site settings → Environment variables; it must be https). With the all-in-one Render deployment above you don't need Netlify at all.
+There is no server and no environment variable to set: every visitor adds their own free Groq key, so nothing secret is hosted.
 
 ## License
 

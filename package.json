@@ -7,12 +7,14 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test test/core.test.mjs",
-    "test:browser": "node --test test/editor.browser.test.mjs && npm run build && node --test test/react.browser.test.mjs",
+    "test": "node --test test/core.test.mjs test/capstudio.test.mjs",
+    "test:browser": "node --test test/editor.browser.test.mjs test/auto-layout.browser.test.mjs && npm run build && node --test test/react.browser.test.mjs",
     "build": "node scripts/build.mjs",
+    "fonts": "node scripts/build-fonts.mjs",
     "demo": "node scripts/serve.mjs 8901",
-    "capstudio": "AUTH_DISABLED=${AUTH_DISABLED:-1} bash apps/capstudio/run.sh",
-    "dev": "node scripts/dev.mjs"
+    "dev": "node scripts/dev.mjs",
+    "build:site": "node scripts/netlify-build.mjs",
+    "preview": "node scripts/preview-dist.mjs"
   },
   "devDependencies": {
     "playwright": "^1.63.0",

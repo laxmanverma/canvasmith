@@ -1,27 +1,25 @@
-# Netlify: the editor as a static site. `node scripts/netlify-build.mjs` assembles just what the browser
-# needs into netlify-dist (not the whole repo — CapStudio's server code, tests and tooling stay out).
-#
-# CapStudio (Video editor, Caption studio) is a Python server and can't run on Netlify, so the editor opens
-# it from wherever it runs — the Render service (render.yaml). Set its address in CAPSTUDIO_URL below (or in
-# Netlify's Site settings > Environment variables, which override this): it must be https.
-# Note: the address below is the older CapStudio service; once the new "canvasmith" Render service is up,
-# point CAPSTUDIO_URL at it to get the embedded look (hidden header, light theme, Groq key button, etc.).
+# Netlify: the whole site is static. `node scripts/netlify-build.mjs` assembles what the browser needs into
+# netlify-dist: the Canvasmith editor, and CapStudio's Video editor and Caption studio (which run entirely in
+# the browser: no server). Same layout as `npm run dev` (scripts/serve-site.mjs).
 [build]
   command = "node scripts/netlify-build.mjs"
   publish = "netlify-dist"
 
 [build.environment]
-  CAPSTUDIO_URL = "https://caption-studio-ujgd.onrender.com"
   NODE_VERSION = "20"
 
-# the editor IS the site
+# the editor IS the site's front page (CapStudio's Caption studio is /index.html)
 [[redirects]]
   from = "/"
   to = "/apps/demo/index.html"
   status = 200
+  force = true
 
-# the editor's modules are fetched by ES-module imports
-[[headers]]
-  for = "/packages/*"
-  [headers.values]
-    Access-Control-Allow-Origin = "*"
+# CapStudio's Video editor
+[[redirects]]
+  from = "/edit"
+  to = "/edit.html"
+  status = 200
+
+# Cache and CORS headers are in netlify-dist/_headers (written by scripts/netlify-build.mjs), so they also
+# apply when the folder is uploaded by hand. They're only listed once: Netlify joins repeated headers.

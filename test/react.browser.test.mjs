@@ -1276,7 +1276,7 @@ test('react: frames — add, switch via the Layers folders, rename in the Frame 
   await page.locator('.cm-frame-add').click();
   await page.waitForFunction(() => document.querySelectorAll('.cm-frame-head').length === 2);
   assert.equal(await field().inputValue(), 'Frame 2');
-  assert.equal(await page.locator('.cm-canvas-sec .aside').first().textContent(), '2 of 2');
+  assert.equal(await page.locator('.cm-fr-head > span').first().textContent(), '2 of 2');
   assert.equal(await ed(() => window.__mounted.editor().fc.getObjects().length), 1, 'the other frame\'s layer stays on the page');
   // The Layers panel groups by frame: one folder per frame, the first frame's badge nested in the first.
   assert.equal(await page.locator('.cm-frame-head').first().locator('.cm-fh-count').textContent(), '1');

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <script src="/apps/demo/loader.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Capstudio</title>
+  <link rel="icon" href="favicon.svg?v=3" type="image/svg+xml">
+  <!-- The light/dark choice is Canvasmith's (saved by its theme button), so the three tools match; set before
+       first paint. Inside Adobe's panel (a frame) Capstudio stays dark. -->
+  <script>
+  (function () {
+    if (window.top !== window) return;
+    var apply = function () {
+      var t = 'light';
+      try { t = localStorage.getItem('canvasmith.mode') === 'dark' ? 'dark' : 'light'; } catch (e) { /* storage blocked */ }
+      document.documentElement.dataset.theme = t;
+      dispatchEvent(new Event('capstudio:theme'));
+    };
+    apply();
+    addEventListener('storage', function (e) { if (e.key === 'canvasmith.mode') apply(); });  // changed in another tab
+  })();
+  </script>
+  <link rel="stylesheet" href="css/studio.css">
+  <link rel="stylesheet" href="css/panel.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <span class="header-spacer"></span>
+      <span class="privacy-chip" id="privacy-chip"></span>
+    </header>
+    <main id="view" class="studio"></main>
+  </div>
+  <dialog id="export-dialog"></dialog>
+  <script type="module" src="js/app/main.js"></script>
+</body>
+</html>
